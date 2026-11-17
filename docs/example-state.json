@@ -1,0 +1,27 @@
+{
+ "v": 1,
+ "repo": "example/shop",
+ "generated": "2026-11-17T09:12:00Z",
+ "rows": [
+  {"n": 41, "title": "Export orders as CSV", "state": "active", "who": "jonas", "plan": "v1 · 6/8", "rev": 1, "done": 6, "total": 8, "pct": 75, "now": "Write tests for the export", "when": "6 min ago", "secs": 360, "ts": "2026-11-17T09:06:00Z"},
+  {"n": 33, "title": "Search filter on the product page", "state": "active", "who": "anna", "plan": "v2 · 4/7", "rev": 2, "done": 4, "total": 7, "pct": 50, "now": "Verify against test data", "when": "2 min ago", "secs": 120, "ts": "2026-11-17T09:10:00Z"},
+  {"n": 38, "title": "Dark mode in the app", "state": "quiet", "who": "maja", "plan": "v1 · 1/4", "rev": 1, "done": 1, "total": 4, "pct": 25, "now": "Build the theme switch", "when": "52 min ago", "secs": 3120, "ts": "2026-11-17T08:20:00Z"},
+  {"n": 29, "title": "Sign-in with magic link (spike)", "state": "stale", "who": "erik", "plan": "v1 · 1/6", "rev": 1, "done": 1, "total": 6, "pct": 0, "now": "Read the docs", "when": "1 d ago", "secs": 90000, "ts": "2026-11-16T08:12:00Z"},
+  {"n": 36, "title": "Update dependencies", "state": "done", "who": "jonas", "plan": "v3 · 6/6", "rev": 3, "done": 6, "total": 6, "pct": 100, "now": "–", "when": "1 h ago", "secs": 3600, "ts": "2026-11-17T08:12:00Z"}
+ ],
+ "free": [
+  {"n": 47, "title": "Show questions that passed their answer date", "labels": ["ready"]},
+  {"n": 48, "title": "Hand-over: a claim changes owner", "labels": ["ready", "backend"]},
+  {"n": 50, "title": "Weekly report as PDF", "labels": ["idea"]}
+ ],
+ "events": [
+  {"ts": "2026-11-17T08:12:00Z", "type": "done", "n": 36, "title": "Update dependencies", "who": "jonas", "plan": "v3 · 6/6", "pct": 100},
+  {"ts": "2026-11-17T08:20:00Z", "type": "claimed", "n": 41, "title": "Export orders as CSV", "who": "jonas", "plan": "–", "pct": 0},
+  {"ts": "2026-11-17T08:31:00Z", "type": "replanned", "n": 33, "title": "Search filter on the product page", "who": "anna", "plan": "v2 · 2/7", "pct": 25},
+  {"ts": "2026-11-17T08:40:00Z", "type": "stale", "n": 29, "title": "Sign-in with magic link (spike)", "who": "erik", "plan": "v1 · 1/6", "pct": 0},
+  {"ts": "2026-11-17T08:52:00Z", "type": "milestone", "n": 41, "title": "Export orders as CSV", "who": "jonas", "plan": "v1 · 4/8", "pct": 50},
+  {"ts": "2026-11-17T09:06:00Z", "type": "milestone", "n": 41, "title": "Export orders as CSV", "who": "jonas", "plan": "v1 · 6/8", "pct": 75},
+  {"ts": "2026-11-17T09:10:00Z", "type": "milestone", "n": 33, "title": "Search filter on the product page", "who": "anna", "plan": "v2 · 4/7", "pct": 50}
+ ],
+ "new_events": []
+}

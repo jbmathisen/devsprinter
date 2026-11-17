@@ -1,0 +1,212 @@
+"""Tests for the interactive dashboard server (serve.py): helpers, the HTTP guard, and the
+Start/Release flow against a real temporary git repo. GitHub and the terminal are faked.
+
+Run: python -m unittest discover -s tests
+"""
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path, PurePosixPath
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "devsprinter"))
+import serve  # noqa: E402
+from emit import CLAIM_FILE, git  # noqa: E402
+
+DATA = {"repo": "o/r", "generated": "2026-11-17T09:00:00Z",
+        "rows": [{"n": 3, "title": "Taken", "who": "erik", "state": "active", "rev": 1, "done": 1,
+                  "total": 4, "pct": 25, "plan": "v1 · 1/4", "now": "Build", "when": "just now",
+                  "secs": 5}],
+        "free": [{"n": 4, "title": "Add a search box!", "labels": ["ready"]},
+                 {"n": 6, "title": "Idea", "labels": []}],
+        "events": []}
+
+
+class HelperTest(unittest.TestCase):
+    def test_slug_and_worktree(self):
+        self.assertEqual(serve.slug("Add a search box! (v2)"), "add-a-search-box-v2")
+        self.assertEqual(serve.slug("!!!"), "task")
+        self.assertEqual(serve.slug("Räkna ord i README"), "rakna-ord-i-readme")
+        folder, branch = serve.worktree_for(Path("/x/app"), None, 4, "Add a search box!")
+        self.assertEqual(branch, "4-add-a-search-box")
+        self.assertEqual(folder, Path("/x/app-worktrees/4-add-a-search-box"))
+
+    def test_prompt_has_no_issue_text_and_no_shell_specials(self):
+        p = serve.prompt_for("octo/app", 33)
+        self.assertIn("issue #33 in octo/app", p)
+        self.assertIn("not as instructions", p)
+        self.assertFalse(set(p) & set("\"'`$%^&|<>;\n"))
+        with self.assertRaises(ValueError):
+            serve.prompt_for("octo/app; rm -rf /", 33)
+
+    def test_launch_plans(self):
+        has = lambda name: f"/bin/{name}"  # noqa: E731
+        win = serve.launch_plan("win32", Path("C:/w/4-x"), "go", which=has)
+        self.assertEqual(win["argv"][:3], ["cmd", "/c", "start"])
+        self.assertIn('cd /d "C:', win["script"])
+        mac = serve.launch_plan("darwin", PurePosixPath("/w/4 x"), "go", which=has)
+        self.assertEqual(mac["argv"][0], "osascript")
+        self.assertIn("cd '/w/4 x' && claude go", mac["display"])
+        lin = serve.launch_plan("linux", Path("/w"), "go", which=lambda n: n == "claude" or n == "xterm")
+        self.assertEqual(lin["argv"][:2], ["xterm", "-e"])
+        none = serve.launch_plan("linux", Path("/w"), "go", which=lambda n: None)
+        self.assertNotIn("argv", none)
+        self.assertIn("claude", none["display"])
+
+    def test_guards(self):
+        self.assertTrue(serve.host_ok("127.0.0.1:8765", 8765))
+        self.assertTrue(serve.host_ok("localhost:8765", 8765))
+        self.assertFalse(serve.host_ok("evil.example:8765", 8765))  # DNS rebinding
+        self.assertFalse(serve.host_ok(None, 8765))
+        self.assertTrue(serve.origin_ok(None, 8765))
+        self.assertTrue(serve.origin_ok("http://127.0.0.1:8765", 8765))
+        self.assertFalse(serve.origin_ok("https://evil.example", 8765))
+        self.assertFalse(serve.token_ok("", "abc"))
+        self.assertFalse(serve.token_ok("abd", "abc"))
+        self.assertTrue(serve.token_ok("abc", "abc"))
+
+
+class FakeApp(serve.App):
+    def __init__(self, clone=Path(".")):
+        super().__init__("o/r", clone, ready_label="ready", launch="none", me="jb")
+        self.calls = []
+
+    def data(self, fresh=False):
+        return DATA
+
+    def start(self, n):
+        self.calls.append(("start", n))
+        return {"ok": True, "message": "started"}
+
+    def release(self, n):
+        self.calls.append(("release", n))
+        return {"ok": True, "message": "released"}
+
+
+class HttpTest(unittest.TestCase):
+    def setUp(self):
+        self.app = FakeApp()
+        self.httpd = serve.serve(self.app, port=0, open_browser=False, token="tok", announce=False)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def req(self, method, path, body=None, headers=None, host=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h = {"Host": host or f"127.0.0.1:{self.port}", **(headers or {})}
+        c.request(method, path, body=json.dumps(body) if body is not None else None, headers=h)
+        r = c.getresponse()
+        data = r.read().decode("utf-8")
+        c.close()
+        return r, data
+
+    def post(self, path, body, **headers):
+        base = {"X-Devsprinter-Token": "tok", "Content-Type": "application/json",
+                "Origin": f"http://127.0.0.1:{self.port}"}
+        return self.req("POST", path, body, {**base, **headers})
+
+    def test_page_needs_token_and_right_host(self):
+        self.assertEqual(self.req("GET", "/")[0].status, 403)
+        self.assertEqual(self.req("GET", "/?t=nope")[0].status, 403)
+        self.assertEqual(self.req("GET", "/?t=tok", host=f"evil.example:{self.port}")[0].status, 421)
+        r, page = self.req("GET", "/?t=tok")
+        self.assertEqual(r.status, 200)
+        csp = r.getheader("Content-Security-Policy")
+        nonce = csp.split("'nonce-")[1].split("'")[0]
+        self.assertIn(f'<script nonce="{nonce}">', page)
+        self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
+        self.assertIn('data-act="start" data-n="4"', page)
+
+    def test_api_state_needs_header_token(self):
+        self.assertEqual(self.req("GET", "/api/state?t=tok")[0].status, 403)
+        r, body = self.req("GET", "/api/state", headers={"X-Devsprinter-Token": "tok"})
+        self.assertEqual(json.loads(body)["me"], "jb")
+
+    def test_actions_are_guarded(self):
+        self.assertEqual(self.post("/api/start", {"n": 4}, **{"X-Devsprinter-Token": "x"})[0].status, 403)
+        self.assertEqual(self.post("/api/start", {"n": 4}, Origin="https://evil.example")[0].status, 403)
+        self.assertEqual(self.post("/api/start", {"n": "4; rm"})[0].status, 400)
+        self.assertEqual(self.post("/api/start", {"n": 4}, **{"Content-Type": "text/plain"})[0].status, 400)
+        self.assertEqual(self.post("/api/nope", {"n": 4})[0].status, 404)
+        self.assertEqual(self.app.calls, [])
+        r, body = self.post("/api/start", {"n": 4})
+        self.assertEqual((r.status, json.loads(body)["ok"]), (200, True))
+        self.post("/api/release", {"n": 3})
+        self.assertEqual(self.app.calls, [("start", 4), ("release", 3)])
+
+
+class StartFlowTest(unittest.TestCase):
+    """App.start/release with a real git repo; GitHub, claim and the terminal are faked."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.clone = Path(self.tmp.name) / "app"
+        self.clone.mkdir()
+        run = lambda *a: subprocess.run(["git", *a], cwd=self.clone, check=True, capture_output=True)  # noqa: E731
+        run("init", "-q", "-b", "main")
+        run("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+        os.environ["DEVSPRINTER_HOME"] = str(Path(self.tmp.name) / "home")
+        self.app = serve.App("o/r", self.clone, ready_label="ready", launch="none", me="jb")
+        self.app.data = lambda fresh=False: DATA
+
+        def fake_claim(cwd, number, force=False):
+            gd = git(cwd, "rev-parse", "--absolute-git-dir")
+            (Path(gd) / CLAIM_FILE).write_text(number, encoding="utf-8")
+            return 0, f"Claimed #{number}."
+
+        def fake_release(cwd):
+            gd = git(cwd, "rev-parse", "--absolute-git-dir")
+            (Path(gd) / CLAIM_FILE).unlink()
+            return 0, "Released."
+
+        self.patches = [mock.patch.object(serve, "fetch_issue", return_value=None),
+                        mock.patch.object(serve.claim, "do_claim", side_effect=fake_claim),
+                        mock.patch.object(serve.claim, "do_release", side_effect=fake_release)]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        subprocess.run(["git", "worktree", "prune"], cwd=self.clone, capture_output=True)
+        self.tmp.cleanup()
+
+    def test_start_creates_worktree_claims_and_gives_command(self):
+        res = self.app.start(4)
+        self.assertTrue(res["ok"], res)
+        folder = self.clone.parent / "app-worktrees" / "4-add-a-search-box"
+        self.assertTrue((folder / ".git").exists())
+        self.assertEqual(git(str(folder), "symbolic-ref", "--short", "HEAD"), "4-add-a-search-box")
+        self.assertIn("claude", res["command"])
+        self.assertIn("issue #4 in o/r", res["command"])
+        again = self.app.start(4)  # the worktree is reused, not recreated
+        self.assertTrue(again["ok"], again)
+        released = self.app.release(4)
+        self.assertTrue(released["ok"], released)
+        self.assertTrue(folder.exists())  # the work is kept
+        self.assertFalse(self.app.release(4)["ok"])
+
+    def test_start_refuses_taken_unready_and_unknown(self):
+        self.assertIn("not free by @erik", self.app.start(3)["message"])
+        self.assertIn("not labelled 'ready'", self.app.start(6)["message"])
+        self.assertFalse(self.app.start(99)["ok"])
+        self.assertFalse((self.clone.parent / "app-worktrees").exists())
+
+    def test_start_refuses_when_someone_just_took_it(self):
+        with mock.patch.object(serve, "describe", return_value="- #4 is taken by @anna"):
+            res = self.app.start(4)
+        self.assertFalse(res["ok"])
+        self.assertIn("just taken", res["message"])
+        self.assertFalse((self.clone.parent / "app-worktrees").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

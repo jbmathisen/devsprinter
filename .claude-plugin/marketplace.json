@@ -1,0 +1,12 @@
+{
+  "name": "devsprinter",
+  "owner": {"name": "jbmathisen"},
+  "plugins": [
+    {
+      "name": "devsprinter",
+      "source": "./",
+      "version": "0.4.0",
+      "description": "Claim issues, automatic milestone progress on the issue, collision protection between agents, and a sprint board and dashboard."
+    }
+  ]
+}
