@@ -5,8 +5,11 @@ Devsprinter comments (one GraphQL call) and writes a table into the issue "Sprin
 (recognised by the marker <!-- devsprinter-board --> in its body). If it does not exist it is
 created and pinned. `--dry-run` only prints the table.
 
-State per row: active (< 30 min), quiet (> 30 min), stale (> 4 h), done (all steps done),
-assigned (an assignee but no Devsprinter signal yet). Free issues are listed separately.
+State per row: active, quiet (no signal for the team's quiet time, default 30 min), stale
+(no signal for the stale time, default 4 h), done (all steps done), assigned (an assignee but
+no Devsprinter signal yet). Free issues are listed separately. The times come from
+.github/devsprinter.json (config.py). Each row also says how long the task has been going,
+and a done task how long it took.
 
 The board also keeps the previous snapshot and the latest events in a hidden line
 (<!-- devsprinter-state {...} -->). Each run compares with the previous one and creates events
@@ -24,13 +27,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from context import STALE_S, ago, pulses
+import config
+from context import ago, elapsed, pulses, span
 from emit import milestone, short
 
 BOARD_MARKER = "<!-- devsprinter-board -->"
 BOARD_TITLE = "Sprint board"
 STATE_RE = re.compile(r"<!-- devsprinter-state (\{.*?\}) -->", re.S)
-QUIET_S = 30 * 60
 MAX_EVENTS = 100
 QUERY = """query($owner:String!,$name:String!){repository(owner:$owner,name:$name){
 issues(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
@@ -46,8 +49,8 @@ EVENT_TEXT = {
     "started": "▶️ {who} started on #{n} {title} ({plan})",
     "milestone": "📍 {who} reached {pct} % on #{n} {title} ({plan})",
     "replanned": "📝 #{n} {title}: new plan {plan}",
-    "done": "✅ {who} finished #{n} {title} ({plan})",
-    "stale": "🔴 #{n} {title} is stale ({who}, no activity for 4 h)",
+    "done": "✅ {who} finished #{n} {title}{took} ({plan})",
+    "stale": "🔴 #{n} {title} is stale ({who}, no recent activity)",
     "back": "🟢 {who} is back on #{n} {title}",
     "released": "↩️ {who} released #{n} {title}",
     "closed": "🔒 #{n} {title} was closed",
@@ -84,19 +87,23 @@ def labels_of(issue: dict) -> list[str]:
     return [lb["name"] for lb in (issue.get("labels") or {}).get("nodes") or [] if lb.get("name")]
 
 
-def rows_for(issue: dict) -> list[dict]:
+def rows_for(issue: dict, team: dict | None = None) -> list[dict]:
+    team = config.clean_team(team)
     base = {"n": issue["number"], "title": issue["title"], "id": issue.get("id")}
     rows = []
     for p in pulses(issue):
         when, secs = ago(p["ts"])
-        if p["type"] == "done" or (p["total"] and p["done"] == p["total"]):
+        finished = p["type"] == "done" or (p["total"] and p["done"] == p["total"])
+        if finished:
             state = "done"
-        elif secs is None or secs > STALE_S:
+        elif secs is None or secs > team["stale_minutes"] * 60:
             state = "stale"
-        elif secs > QUIET_S:
+        elif secs > team["quiet_minutes"] * 60:
             state = "quiet"
         else:
             state = "active"
+        # How long the task has been going (until the last signal once it is done or stale)
+        took_s = elapsed(p["since"], p["ts"] if finished or state == "stale" else None)
         done, total = p["done"] or 0, p["total"] or 0
         plan = f"v{p['plan_rev']} · {done}/{total}" if total else "–"
         rows.append({**base, "state": state, "who": p["actor"], "plan": plan,
@@ -104,23 +111,25 @@ def rows_for(issue: dict) -> list[dict]:
                      "pct": milestone(done, total),
                      "now": short(p["current"]) if p["current"] else "–",
                      "when": when if secs is not None else "–", "secs": secs or 0,
-                     "ts": p["ts"] if secs is not None else None})
+                     "ts": p["ts"] if secs is not None else None,
+                     "took_s": round(took_s) if took_s is not None else None,
+                     "took": span(took_s) if took_s is not None else "–"})
     with_pulse = {r["who"].lower() for r in rows}
     for a in (issue.get("assignees") or {}).get("nodes") or []:
         if a["login"].lower() not in with_pulse:
             rows.append({**base, "state": "assigned", "who": a["login"], "plan": "–", "rev": 0,
                          "done": 0, "total": 0, "pct": 0, "now": "–", "when": "–", "secs": 0,
-                         "ts": None})
+                         "ts": None, "took_s": None, "took": "–"})
     return rows
 
 
-def compute(issues: list[dict]) -> tuple[list[dict], list[dict]]:
+def compute(issues: list[dict], team: dict | None = None) -> tuple[list[dict], list[dict]]:
     """(rows, free issues), without the board issue itself."""
     rows, free = [], []
     for i in issues:
         if is_board(i):
             continue
-        r = rows_for(i)
+        r = rows_for(i, team)
         rows += r
         if not r:
             free.append({"n": i["number"], "title": i["title"], "id": i.get("id"),
@@ -160,9 +169,12 @@ def diff(prev: dict | None, rows: list[dict], open_numbers: set[int], now_ts: st
     events = []
 
     def ev(kind: str, r: dict) -> None:
-        events.append({"ts": now_ts, "type": kind, "n": r["n"], "title": short(r["title"]),
-                       "who": r["who"], "plan": r.get("plan") or "–",
-                       "pct": milestone(r.get("done"), r.get("total"))})
+        e = {"ts": now_ts, "type": kind, "n": r["n"], "title": short(r["title"]),
+             "who": r["who"], "plan": r.get("plan") or "–",
+             "pct": milestone(r.get("done"), r.get("total"))}
+        if kind == "done" and r.get("took_s") is not None:
+            e["took_s"], e["took"] = r["took_s"], r["took"]  # for the "how long tasks take" report
+        events.append(e)
 
     for r in rows:
         o = old.get(key(r))
@@ -201,26 +213,35 @@ def diff(prev: dict | None, rows: list[dict], open_numbers: set[int], now_ts: st
 
 def event_text(e: dict, at: bool = True) -> str:
     who = ("@" if at else "") + str(e.get("who") or "?")
-    values = {"pct": milestone(e.get("done"), e.get("total")), **e, "who": who}
+    values = {"pct": milestone(e.get("done"), e.get("total")), **e, "who": who,
+              "took": f" in {e['took']}" if e.get("took") else ""}
     return EVENT_TEXT.get(e["type"], "{type} #{n}").format(**values)
 
 
 # ---------- the markdown board ----------
 
+def thresholds(team: dict | None) -> str:
+    team = config.clean_team(team)
+    return (f"quiet after {span(team['quiet_minutes'] * 60)}, "
+            f"stale after {span(team['stale_minutes'] * 60)}")
+
+
 def render(issues: list[dict], now: datetime.datetime | None = None,
-           state: dict | None = None) -> str:
+           state: dict | None = None, team: dict | None = None) -> str:
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    rows, free = compute(issues)
+    rows, free = compute(issues, team)
     counts = {k: sum(r["state"] == k for r in rows) for k in ORDER}
     lines = [BOARD_MARKER, f"## {BOARD_TITLE}",
              " · ".join([f"{STATE_LABEL[k]} {counts[k]}" for k in ORDER if counts[k]] + [f"free {len(free)}"]),
              ""]
     if rows:
-        lines += ["| State | Task | Who | Plan | Now | Last |", "|---|---|---|---|---|---|"]
+        lines += ["| State | Task | Who | Plan | Now | Time | Last |", "|---|---|---|---|---|---|---|"]
         for r in rows:
             plan = f"{r['plan']} ({r['pct']} %)" if r["total"] else r["plan"]
+            took = r.get("took") or "–"
+            took = f"done in {took}" if r["state"] == "done" and took != "–" else took
             lines.append(f"| {STATE_LABEL[r['state']]} | #{r['n']} {cell(r['title'])[:50]} | @{r['who']} "
-                         f"| {plan} | {cell(r['now'])} | {r['when']} |")
+                         f"| {plan} | {cell(r['now'])} | {took} | {r['when']} |")
     else:
         lines.append("_Nobody is working on anything right now._")
     lines += ["", f"### Free ({len(free)})"]
@@ -230,7 +251,7 @@ def render(issues: list[dict], now: datetime.datetime | None = None,
         lines += ["", "### Recent events"]
         lines += [f"- `{e['ts'][11:16]}` {cell(event_text(e, at=False))}" for e in recent]
     lines += ["", f"<sub>Updated {now.strftime('%Y-%m-%d %H:%M')} UTC by Devsprinter · "
-                  "quiet > 30 min, stale > 4 h · take a task with <code>/devsprinter:claim N</code></sub>"]
+                  f"{thresholds(team)} · take a task with <code>/devsprinter:claim N</code></sub>"]
     if state is not None:
         # < and > are escaped, so a title containing "-->" cannot end the HTML comment
         blob = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
@@ -239,17 +260,17 @@ def render(issues: list[dict], now: datetime.datetime | None = None,
 
 
 def build(issues: list[dict], now: datetime.datetime | None = None,
-          fallback: dict | None = None) -> tuple[str, dict, list[dict]]:
+          fallback: dict | None = None, team: dict | None = None) -> tuple[str, dict, list[dict]]:
     """(board text, new saved state, new events). `fallback` is used when the board issue has
     no saved state yet, e.g. the local dashboard's own previous snapshot."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     now_ts = now.isoformat(timespec="seconds").replace("+00:00", "Z")
-    rows, _ = compute(issues)
+    rows, _ = compute(issues, team)
     prev = read_state(issues) or fallback
     new = diff(prev, rows, {i["number"] for i in issues if not is_board(i)}, now_ts)
     events = ((prev or {}).get("events") or []) + new
     state = {"v": 1, "rows": snapshot(rows), "events": events[-MAX_EVENTS:]}
-    return render(issues, now, state), state, new
+    return render(issues, now, state, team), state, new
 
 
 def publish(repo: str, issues: list[dict], body: str) -> str:
@@ -268,12 +289,13 @@ def publish(repo: str, issues: list[dict], body: str) -> str:
 
 
 def export(repo: str, issues: list[dict], state: dict, new: list[dict],
-           now: datetime.datetime | None = None) -> dict:
+           now: datetime.datetime | None = None, team: dict | None = None) -> dict:
     """The state that feed.py, projects.py, dashboard.py and serve.py read."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    rows, free = compute(issues)
+    rows, free = compute(issues, team)
     return {"v": 1, "repo": repo, "generated": now.isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "rows": rows, "free": free, "events": state["events"], "new_events": new}
+            "rows": rows, "free": free, "events": state["events"], "new_events": new,
+            "team": config.clean_team(team)}
 
 
 def main() -> None:
@@ -284,13 +306,17 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true", help="only print the table, save nothing")
     ap.add_argument("--state-out", help="write the state and new events as JSON here")
     ap.add_argument("--html", help="write the static dashboard (one HTML file) here")
+    ap.add_argument("--config", default=config.TEAM_FILE,
+                    help="team settings file (default: .github/devsprinter.json in this folder)")
     args = ap.parse_args()
+    team = config.team_at(".") if args.config == config.TEAM_FILE else \
+        config.team_from_text(Path(args.config).read_text(encoding="utf-8"))
     issues = fetch(args.repo)
-    body, state, new = build(issues)
+    body, state, new = build(issues, team=team)
     print(STATE_RE.sub("", body).replace("\n\n## ", "\n## ", 1) if args.dry_run
           else publish(args.repo, issues, body))
     if args.state_out or args.html:
-        data = export(args.repo, issues, state, new)
+        data = export(args.repo, issues, state, new, team=team)
         if args.state_out:
             Path(args.state_out).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         if args.html:

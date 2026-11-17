@@ -30,7 +30,7 @@ Run it against a test repo of your own, never against a team's real repo without
 | 5 | In `demo-b`: `/devsprinter:claim A` | Refused | "Even a direct attempt is stopped, unless you explicitly use `--force`." |
 | 6 | Refresh the dashboard (or wait 30 s) | A appears under My work with its milestone bar; events show "reached 25 %" | |
 | 7 | Show the Sprint board issue | The same state, kept by a GitHub Action | "The board updates itself. Optional: the same events go to Discord or Slack." |
-| 8 | Press **Release** on A | A is free again; the worktree with the work is kept | "Old claims turn stale after 4 h, so the board does not lie tomorrow." |
+| 8 | Press **Release** on A | A is free again; the worktree with the work is kept | "Old claims turn stale after the team's stale time (Setup), so the board does not lie tomorrow." |
 
 When both sessions run under the same GitHub account, B says "another session of yours". With two people it says "@erik" instead.
 

@@ -87,6 +87,18 @@ class FakeApp(serve.App):
         self.calls.append(("release", n))
         return {"ok": True, "message": "released"}
 
+    def setup_info(self):
+        return {"repo": "o/r", "checks": [{"ok": True, "title": "GitHub login"}], "local": {},
+                "team": {}, "team_found": False, "report": None}
+
+    def save_team(self, body):
+        self.calls.append(("team", body))
+        return {"ok": True, "message": "saved"}
+
+    def create_label(self):
+        self.calls.append(("label",))
+        return {"ok": True, "message": "created"}
+
 
 class HttpTest(unittest.TestCase):
     def setUp(self):
@@ -141,6 +153,24 @@ class HttpTest(unittest.TestCase):
         self.assertEqual((r.status, json.loads(body)["ok"]), (200, True))
         self.post("/api/release", {"n": 3})
         self.assertEqual(self.app.calls, [("start", 4), ("release", 3)])
+        self.assertEqual(self.post("/api/start", {"n": True})[0].status, 400)
+        self.assertEqual(self.post("/api/team", ["not", "an", "object"])[0].status, 400)
+
+    def test_setup_page_and_settings(self):
+        self.assertEqual(self.req("GET", "/setup")[0].status, 403)
+        r, page = self.req("GET", "/setup?t=tok")
+        self.assertEqual(r.status, 200)
+        self.assertIn("Health check", page)
+        self.assertIn('data-nav="/setup" aria-current="page"', page)
+        self.assertEqual(self.post("/api/team", {"stale_minutes": 60}, Origin="https://evil.example")[0].status, 403)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"DEVSPRINTER_HOME": tmp}):
+            r, body = self.post("/api/settings", {"signal": "steps", "push": False})
+            self.assertTrue(json.loads(body)["ok"])
+            saved = json.loads((Path(tmp) / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual((saved["signal"], saved["push"]), ("steps", False))
+        self.post("/api/team", {"quiet_minutes": 10, "stale_minutes": 60})
+        self.post("/api/label", {})
+        self.assertEqual(self.app.calls, [("team", {"quiet_minutes": 10, "stale_minutes": 60}), ("label",)])
 
 
 class StartFlowTest(unittest.TestCase):
@@ -193,6 +223,20 @@ class StartFlowTest(unittest.TestCase):
         self.assertTrue(released["ok"], released)
         self.assertTrue(folder.exists())  # the work is kept
         self.assertFalse(self.app.release(4)["ok"])
+
+    def test_settings_feed_ready_label_launch_and_worktrees(self):
+        app = serve.App("o/r", self.clone, me="jb")
+        with mock.patch.object(serve.config, "team_remote",
+                               return_value=({"quiet_minutes": 5, "stale_minutes": 50, "ready_label": "go"}, "sha")):
+            self.assertEqual(app.ready_source(), ("go", "team"))
+            with mock.patch.dict(os.environ, {"DEVSPRINTER_READY_LABEL": ""}):
+                self.assertEqual(app.ready_source(), ("", "DEVSPRINTER_READY_LABEL"))
+        self.assertEqual(self.app.ready_source(), ("ready", "command line"))
+        self.assertEqual(app.launch, "auto")
+        self.assertIsNone(app.worktrees)
+        serve.config.save_local({"launch": "none", "worktrees": str(Path(self.tmp.name) / "wt")})
+        self.assertEqual(app.launch, "none")
+        self.assertEqual(app.worktrees, Path(self.tmp.name) / "wt")
 
     def test_start_refuses_taken_unready_and_unknown(self):
         self.assertIn("not free by @erik", self.app.start(3)["message"])

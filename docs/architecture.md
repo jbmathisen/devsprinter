@@ -56,17 +56,22 @@ Step titles are cut to 60 characters. Never file contents, customer data or secr
 ## The comment on the issue
 ```
 <!-- devsprinter actor=anna -->
-<!-- devsprinter-data {"session":"…","plan_rev":2,"done":4,"total":7,"milestone":50,"current":"…","ts":"…","type":"step"} -->
+<!-- devsprinter-data {"session":"…","plan_rev":2,"done":4,"total":7,"milestone":50,"current":"…","ts":"…","type":"step","since":"…"} -->
 **@anna is on #33** · plan v2 · 50 % (4/7 steps) · now: *Verify against test data*
 <details><summary>Plan</summary> … checklist … </details>
 ```
 The data line is what other tools read. `<` and `>` in it are escaped, so a step title cannot end the HTML comment. Readers only trust it when the comment's author is the account in the marker.
 
+## Settings
+`config.py` reads two files. Team settings live in the repo as `.github/devsprinter.json` (`quiet_minutes`, `stale_minutes`, `ready_label`); the board workflow reads it from its checkout, the hooks from the local clone and the dashboard from GitHub. Personal settings live in `~/.devsprinter/config.json` (`signal`, `push`, `context`, `launch`, `worktrees`). Environment variables win over both. Every value is checked and clamped; a missing or broken file gives the defaults.
+
+`since` in the data line is when this session began on the task. The board uses it for "going for 1 h 20 min" and, for done tasks, "done in 45 min"; `done` events keep `took_s`, which the Setup page turns into a report and a suggested preset.
+
 ## Board events
-Each board run compares the open issues with the previous snapshot and produces: `claimed`, `started`, `milestone` (25/50/75 crossed within the same plan version), `replanned`, `done`, `stale` (no signal for 4 h), `back`, `released` (claim gone, issue open) and `closed`. The last 100 are kept in the board issue.
+Each board run compares the open issues with the previous snapshot and produces: `claimed`, `started`, `milestone` (25/50/75 crossed within the same plan version), `replanned`, `done`, `stale` (no signal for the team's stale time, default 4 h), `back`, `released` (claim gone, issue open) and `closed`. The last 100 are kept in the board issue.
 
 ## Known limits
 - Percentages from plans of different sizes are not comparable; the board shows the current step and last activity next to them.
 - Work without an issue is local only.
-- Claims are marked stale after 4 h but not released automatically.
+- Claims are marked stale after the team's stale time but not released automatically. The board workflow runs on every change and once an hour, so a stale time under 2 h needs a shorter cron schedule; the local dashboard is always current.
 - An orchestrator that does not run Claude Code hooks is invisible unless it calls `claim.py` itself.

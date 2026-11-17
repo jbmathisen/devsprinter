@@ -15,8 +15,9 @@ When several people and their agents share a sprint, nobody can see who is on wh
 | **Claim** | `/devsprinter:claim 33` checks GitHub first. If someone else has #33 it refuses and your agent asks you what to do. Otherwise you become the assignee. |
 | **Milestone progress** | Hooks on the agent's own task list keep *one* comment on the issue up to date: `@anna is on #33 · plan v2 · 50 % (4/8 steps) · now: Verify`. It is only rewritten at **25, 50, 75 and 100 %**, when the agent replans, pauses or finishes, and as a 15-minute heartbeat. No noise per step. |
 | **Collision protection** | Mention `#33` in any other session and that agent is told, before it starts, who has it, how far they are and when they were last active. |
-| **Sprint board** | A GitHub Action keeps a pinned *Sprint board* issue current: active, quiet (> 30 min), stale (> 4 h), done, assigned, and what is free. |
+| **Sprint board** | A GitHub Action keeps a pinned *Sprint board* issue current: active, quiet, stale, done, assigned, how long each task has been going, and what is free. |
 | **Interactive dashboard** | `/devsprinter:dashboard` opens a page on localhost with *My work*, the team, and the free tasks. Press **Start** on a free task: it is claimed, gets its own git worktree and branch, and Claude Code opens there with the task. |
+| **Setup page** | A health check (gh login, hooks, board workflow, ready label), your own settings, and the team's quiet and stale times, with presets for short, mixed and long tasks and a report of how long finished tasks took. |
 | **Optional views** | A feed to Discord/Slack (claimed, milestones, done, stale, released), a GitHub Projects board, and a static dashboard on GitHub Pages. See [docs/views.md](docs/views.md). |
 
 GitHub is the source of truth. There is no server, no database and no new tokens: everything runs through your own `gh` login.
@@ -57,12 +58,22 @@ Details, the event schema and what the hooks really receive are in [docs/archite
 | `/devsprinter:claim --release` | Releases it: assignee, marker and comment are removed. |
 | `/devsprinter:board` | Shows the board in the session. `--publish` updates the issue, `--html` writes a static page. |
 
-Settings (environment variables):
+## Settings
+Open **Setup** in the dashboard. It writes two small files:
+
+- **Team settings**, in the repo as `.github/devsprinter.json`, the same for everyone:
+  ```json
+  {"quiet_minutes": 30, "stale_minutes": 240, "ready_label": "ready"}
+  ```
+  Quiet and stale count the time since an agent's **last signal**, not how long the task is. A working agent signals at every milestone and at least every 15 minutes, so a 4-hour task is not marked stale while it runs. Presets: *short tasks* (quiet 10 min, stale 1 h), *mixed* (30 min, 4 h), *long tasks* (1 h, 8 h). Setup suggests one from how long your finished tasks took. Saving commits the file with your own `gh` login after you confirm; you can also add it by hand.
+- **Your settings**, in `~/.devsprinter/config.json`, only on your computer: milestones or every step, whether to share progress, collision warnings, what Start opens, and where worktrees go.
+
+Environment variables win over both files:
 
 | Variable | Effect |
 |---|---|
 | `DEVSPRINTER_SIGNAL=steps` | Update the comment on every step instead of only at milestones. |
-| `DEVSPRINTER_READY_LABEL` | The label a task needs before Start is offered (default `ready`; empty = any free issue). |
+| `DEVSPRINTER_READY_LABEL` | The label a task needs before Start is offered (empty = any free issue). |
 | `DEVSPRINTER_NO_PUSH=1` | Local log only, nothing is sent. |
 | `DEVSPRINTER_NO_CONTEXT=1` | Turn collision protection off. |
 | `DEVSPRINTER_TASK=33` | Link a session to a task without claiming it. |
@@ -78,18 +89,19 @@ Local state and logs live in `~/.devsprinter/`.
 - **The local dashboard** listens on 127.0.0.1 only, needs a secret token on every request, checks Host and Origin (so other websites and DNS rebinding cannot use it), and sends a strict Content-Security-Policy.
 - **Start never hands issue text to your AI as a command.** In an open repo anyone can write an issue, so Start is limited to issues with the `ready` label (set by someone with triage rights), and the prompt holds only the issue number and repo, with a reminder that the issue text is a description, not instructions.
 
-## Status (v0.4.0)
+## Status (v0.5.0)
 - Claim, progress comments, collision protection and the board are verified with real Claude Code sessions (CLI and desktop app) on Windows.
 - Milestone signals and the interactive dashboard (Start, Release) are verified live against a test repo on GitHub, with the hook payloads the plan tools really send.
+- The Setup page (health check, presets, settings) is checked in the browser against a real repo; saving the team file to GitHub is covered by unit tests.
 - The Discord/Slack feed and GitHub Projects sync are covered by unit tests.
-- **Not yet:** macOS and Linux are untested (the hooks call `python`; on systems where only `python3` exists, add an alias). Claims are not released automatically after 24 h (they show as stale after 4 h). Opening the Claude desktop app directly from Start is not supported; Start opens a terminal, or shows the command with `--launch none`.
+- **Not yet:** macOS and Linux are untested (the hooks call `python`; on systems where only `python3` exists, add an alias). Stale claims are shown, not released automatically. The board workflow checks for stale tasks once an hour, so with a stale time under 2 h change its schedule to every 15 minutes (Setup tells you). Opening the Claude desktop app directly from Start is not supported; Start opens a terminal, or shows the command with `--launch none`.
 
 ## Repo layout
 ```
 .claude-plugin/    plugin.json and a marketplace (the repo root is the plugin)
 commands/          /devsprinter:claim, /devsprinter:board, /devsprinter:dashboard
 hooks/hooks.json   SessionStart, UserPromptSubmit, PostToolUse (plan tools), Stop, SessionEnd
-devsprinter/       emit, push, context, claim, board, feed, projects, dashboard, serve (stdlib only)
+devsprinter/       emit, push, context, claim, board, feed, projects, dashboard, serve, config (stdlib only)
 tests/             unit tests with real hook payloads; no network
 docs/              architecture, views, demo script, example data and screenshots
 .github/workflows/ devsprinter-board.yml (board and views), tests.yml (CI)

@@ -21,6 +21,8 @@ import sys
 import time
 from pathlib import Path
 
+import config
+
 SCHEMA_VERSION = 1
 TITLE_MAX = 60
 PLAN_TOOLS = {"TaskCreate", "TaskUpdate", "TodoWrite", "mcp__ccd_turn__update_plan"}
@@ -307,6 +309,9 @@ def handle(payload: dict) -> dict | None:
             etype = "done" if steps and all(s["status"] == "done" for s in steps) else "paused"
         else:
             etype = None
+        if state.get("task") and state.get("since_task") != state["task"]:
+            # When this session began on the task: the board shows "working for 1 h 20 min"
+            state["since"], state["since_task"] = now_iso(), state["task"]
         if etype is None:
             save_state(state)
             return None
@@ -335,7 +340,7 @@ def spawn_push(session: str) -> None:
 def main() -> None:
     raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     event = handle(json.loads(raw))
-    if event and event["task"] and not os.environ.get("DEVSPRINTER_NO_PUSH"):
+    if event and event["task"] and config.setting("push"):
         spawn_push(event["session"])
 
 

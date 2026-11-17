@@ -16,6 +16,11 @@ Start on a free task:
 Release on your own task releases the claim (assignee, marker, comment). The worktree and
 its branch are kept: they hold your work.
 
+Setup (/setup): a health check (gh login, hooks firing, board workflow, ready label, team
+settings), your personal settings (~/.devsprinter/config.json) and the team's settings
+(.github/devsprinter.json, committed with your own gh login after you confirm), plus how long
+finished tasks took and which quiet/stale times fit them.
+
 Security: it listens on 127.0.0.1 only; every request needs the token (in the link for the
 page, in a header for actions); Host and Origin are checked, so other websites cannot use it;
 only issues with the ready label (default `ready`, `--ready-label ""` turns the filter off) can
@@ -39,16 +44,19 @@ import unicodedata
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import board
 import claim
+import config
 import dashboard
-from context import describe, fetch_issue
-from emit import git, read_claim, resolve_context
+from context import ago, describe, fetch_issue
+from emit import git, home, read_claim, resolve_context
 
 CACHE_S = 15
-MAX_BODY = 1024
+TEAM_CACHE_S = 60
+MAX_BODY = 2048
+LABEL_COLOR = "1f8a4c"
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
@@ -115,14 +123,52 @@ def token_ok(given: str | None, token: str) -> bool:
 # ---------- the app ----------
 
 class App:
-    def __init__(self, repo: str, clone: Path, ready_label: str = "ready", launch: str = "auto",
+    """`ready_label`, `launch` and `worktrees` given here (command line) win over the settings
+    files; left as None they follow the Setup page."""
+
+    def __init__(self, repo: str, clone: Path, ready_label: str | None = None, launch: str | None = None,
                  worktrees: Path | None = None, me: str | None = None):
-        self.repo, self.clone, self.ready_label, self.launch = repo, clone, ready_label, launch
-        self.worktrees = worktrees
+        self.repo, self.clone = repo, clone
+        self._ready_cli, self._launch_cli, self._worktrees_cli = ready_label, launch, worktrees
         self.me = me or resolve_context(str(clone)).get("actor") or "unknown"
         self.lock = threading.Lock()
         self._cache: tuple[float, dict] | None = None
         self._prev: dict | None = None
+        self._team: tuple[float, dict, str | None] | None = None
+
+    # settings
+    def team(self, fresh: bool = False) -> tuple[dict, str | None]:
+        """(team settings, sha of .github/devsprinter.json or None) from GitHub, cached a minute."""
+        if fresh or not self._team or time.time() - self._team[0] > TEAM_CACHE_S:
+            team, sha = config.team_remote(self.repo)
+            if sha is None:  # not on GitHub (yet), or offline: a local copy is better than nothing
+                local = config.team_at(self.clone)
+                team = local if (self.clone / config.TEAM_FILE).is_file() else team
+            self._team = (time.time(), team, sha)
+        return self._team[1], self._team[2]
+
+    def ready_source(self) -> tuple[str, str]:
+        """(label, where it comes from: 'command line', 'DEVSPRINTER_READY_LABEL' or 'team')."""
+        if self._ready_cli is not None:
+            return self._ready_cli, "command line"
+        if "DEVSPRINTER_READY_LABEL" in os.environ:
+            return os.environ["DEVSPRINTER_READY_LABEL"], "DEVSPRINTER_READY_LABEL"
+        return self.team()[0]["ready_label"], "team"
+
+    @property
+    def ready_label(self) -> str:
+        return self.ready_source()[0]
+
+    @property
+    def launch(self) -> str:
+        return self._launch_cli or config.setting("launch")
+
+    @property
+    def worktrees(self) -> Path | None:
+        if self._worktrees_cli:
+            return self._worktrees_cli
+        folder = config.setting("worktrees")
+        return Path(folder).expanduser() if folder else None
 
     # data
     def fetch_issues(self) -> list[dict]:
@@ -132,12 +178,104 @@ class App:
         if not fresh and self._cache and time.time() - self._cache[0] < CACHE_S:
             return self._cache[1]
         issues = self.fetch_issues()
+        team = self.team()[0]
         # Without a board workflow, events come from this server's own previous snapshot
-        _, state, new = board.build(issues, fallback=self._prev)
+        _, state, new = board.build(issues, fallback=self._prev, team=team)
         self._prev = state
-        data = board.export(self.repo, issues, state, new)
+        data = board.export(self.repo, issues, state, new, team=team)
         self._cache = (time.time(), data)
         return data
+
+    # setup
+    def gh_ok(self, *args: str) -> bool:
+        try:
+            out = subprocess.run(["gh", *args], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return out.returncode == 0
+
+    def setup_info(self) -> dict:
+        team, sha = self.team(fresh=True)
+        label, label_source = self.ready_source()
+        checks = []
+        login = self.gh_ok("api", "user")
+        checks.append({"ok": login, "title": f"GitHub login (gh) as @{self.me}" if login else "GitHub login (gh)",
+                       "detail": "Everything Devsprinter does goes through it." if login
+                       else "gh is missing or not logged in. Run: gh auth login"})
+        checks.append({"ok": True, "title": f"Python {sys.version.split()[0]}", "detail": "3.10 or newer is needed."})
+        try:
+            last = (home() / "events.jsonl").stat().st_mtime
+            when, _ = ago(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last)))
+            checks.append({"ok": True, "title": "Hooks are running",
+                           "detail": f"Last signal from one of your sessions: {when}."})
+        except OSError:
+            checks.append({"ok": False, "title": "No signals from your sessions yet",
+                           "detail": "Install the plugin (claude plugin install devsprinter@devsprinter), "
+                                     "restart Claude Code and make a plan in a session."})
+        board_wf = self.gh_ok("api", f"repos/{self.repo}/contents/.github/workflows/devsprinter-board.yml")
+        checks.append({"ok": board_wf, "title": "Board workflow in the repo" if board_wf
+                       else "No board workflow in the repo",
+                       "detail": "Keeps the pinned Sprint board issue current, on every change and once an hour."
+                       if board_wf else "This dashboard works without it, but there is no shared Sprint "
+                                        "board issue and no Discord/Slack feed.",
+                       **({} if board_wf else {"link": ("https://github.com/jbmathisen/devsprinter#quick-start",
+                                                        "How to add it")})})
+        if label:
+            has_label = self.gh_ok("api", f"repos/{self.repo}/labels/{quote(label, safe='')}")
+            item = {"ok": has_label, "title": f"Label '{label}'" + (" exists" if has_label else " is missing"),
+                    "detail": "Only issues with this label get a Start button." if has_label
+                    else "Create it, then put it on the issues anyone may start."}
+            if not has_label:
+                item["act"] = {"act": "label", "label": "Create label",
+                               "confirm": f"Create the label '{label}' in {self.repo}?"}
+            checks.append(item)
+        else:
+            checks.append({"ok": None, "title": "No ready label",
+                           "detail": "Every free issue can be started from the dashboard."})
+        checks.append({"ok": True if sha else None,
+                       "title": "Team settings saved in the repo" if sha else "Team settings: defaults",
+                       "detail": board.thresholds(team).capitalize() + "."})
+        if board_wf and team["stale_minutes"] < 120:
+            checks.append({"ok": None, "title": "The board workflow checks for stale tasks once an hour",
+                           "detail": "With a stale time under 2 h, change the schedule in "
+                                     ".github/workflows/devsprinter-board.yml to cron: \"*/15 * * * *\". "
+                                     "This dashboard is always current."})
+        overrides = {k: v for k in ("signal", "push", "context") if (v := config.overridden(k))}
+        try:
+            events = self.data()["events"]
+        except SystemExit:
+            events = []
+        return {"repo": self.repo, "checks": checks, "local": config.load_local(), "overrides": overrides,
+                "team": team, "team_found": bool(sha), "ready_label": label, "ready_label_source": label_source,
+                "report": dashboard.duration_report(events),
+                "worktrees_default": str(self.clone.parent / f"{self.clone.name}-worktrees")}
+
+    def save_settings(self, body: dict) -> dict:
+        saved = config.save_local(body)
+        how = "milestones" if saved["signal"] == "milestones" else "every step"
+        return {"ok": True, "message": f"Saved. Progress: {how} · share: {'on' if saved['push'] else 'off'} · "
+                                       f"warnings: {'on' if saved['context'] else 'off'}."}
+
+    def save_team(self, body: dict) -> dict:
+        team = config.clean_team(body)
+        with self.lock:
+            _, sha = self.team(fresh=True)
+            ok, msg = config.save_team_remote(self.repo, team, sha)
+            self._team, self._cache = None, None
+        if ok:
+            return {"ok": True, "message": f"{msg} {board.thresholds(team).capitalize()}. "
+                                           "The board uses it from its next run."}
+        return {"ok": False, "message": f"Could not save it on GitHub: {msg}\nAdd the file yourself as "
+                                        f"{config.TEAM_FILE}:", "command": config.team_text(team)}
+
+    def create_label(self) -> dict:
+        label = self.ready_label
+        if not label:
+            return {"ok": False, "message": "There is no ready label to create."}
+        ok = self.gh_ok("label", "create", label, "--repo", self.repo, "--color", LABEL_COLOR,
+                        "--description", "Devsprinter: anyone may start this from the dashboard")
+        return {"ok": ok, "message": f"Created the label '{label}'." if ok
+                else f"Could not create '{label}' (it may exist already, or you lack access)."}
 
     # actions
     def start(self, n: int) -> dict:
@@ -264,10 +402,14 @@ def make_handler(app: App, token: str, port_ref: list):
             url = urlparse(self.path)
             if url.path == "/favicon.ico":
                 return self.send(404, b"", "text/plain")
-            given = (parse_qs(url.query).get("t") or [None])[0] if url.path == "/" \
+            given = (parse_qs(url.query).get("t") or [None])[0] if url.path in ("/", "/setup") \
                 else self.headers.get("X-Devsprinter-Token")
             if not self.guard(given):
                 return
+            app_info = {"me": app.me, "ready_label": app.ready_label, "nonce": secrets.token_urlsafe(12)}
+            if url.path == "/setup":
+                page = dashboard.render_setup(app.setup_info(), app_info)
+                return self.send(200, page.encode("utf-8"), "text/html; charset=utf-8", app_info["nonce"])
             try:
                 data = app.data()
             except SystemExit as e:  # board.fetch on gh failure
@@ -276,9 +418,8 @@ def make_handler(app: App, token: str, port_ref: list):
                 return self.json(200, {**data, "me": app.me})
             if url.path != "/":
                 return self.send(404, b"Not found.", "text/plain")
-            nonce = secrets.token_urlsafe(12)
-            page = dashboard.render(data, app={"me": app.me, "ready_label": app.ready_label, "nonce": nonce})
-            self.send(200, page.encode("utf-8"), "text/html; charset=utf-8", nonce)
+            page = dashboard.render(data, app=app_info)
+            self.send(200, page.encode("utf-8"), "text/html; charset=utf-8", app_info["nonce"])
 
         def do_POST(self):
             if not self.guard(self.headers.get("X-Devsprinter-Token")):
@@ -289,16 +430,25 @@ def make_handler(app: App, token: str, port_ref: list):
             if length > MAX_BODY or not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self.json(400, {"ok": False, "message": "Bad request."})
             try:
-                n = json.loads(self.rfile.read(length) or b"{}").get("n")
+                body = json.loads(self.rfile.read(length) or b"{}")
             except ValueError:
-                n = None
-            if not isinstance(n, int) or not 0 < n < 10 ** 7:
-                return self.json(400, {"ok": False, "message": "Bad issue number."})
-            action = {"/api/start": app.start, "/api/release": app.release}.get(urlparse(self.path).path)
-            if action is None:
-                return self.json(404, {"ok": False, "message": "Not found."})
+                body = None
+            if not isinstance(body, dict):
+                return self.json(400, {"ok": False, "message": "Bad request."})
+            path = urlparse(self.path).path
+            with_number = {"/api/start": app.start, "/api/release": app.release}
+            with_body = {"/api/settings": app.save_settings, "/api/team": app.save_team}
             try:
-                return self.json(200, action(n))
+                if path in with_number:
+                    n = body.get("n")
+                    if isinstance(n, bool) or not isinstance(n, int) or not 0 < n < 10 ** 7:
+                        return self.json(400, {"ok": False, "message": "Bad issue number."})
+                    return self.json(200, with_number[path](n))
+                if path in with_body:
+                    return self.json(200, with_body[path](body))
+                if path == "/api/label":
+                    return self.json(200, app.create_label())
+                return self.json(404, {"ok": False, "message": "Not found."})
             except SystemExit as e:
                 return self.json(502, {"ok": False, "message": str(e)})
 
@@ -327,11 +477,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--repo", help="owner/repo (default: this clone's origin)")
     ap.add_argument("--port", type=int, default=int(os.environ.get("DEVSPRINTER_PORT", 8765)))
-    ap.add_argument("--ready-label", default=os.environ.get("DEVSPRINTER_READY_LABEL", "ready"),
-                    help='label an issue needs before it can be started ("" = any free issue)')
-    ap.add_argument("--launch", choices=["auto", "none"], default="auto",
-                    help="auto: open a terminal with Claude Code; none: only show the command")
-    ap.add_argument("--worktrees", help="folder for task worktrees (default: <clone>-worktrees)")
+    ap.add_argument("--ready-label", default=None,
+                    help='label an issue needs before it can be started ("" = any free issue; '
+                         'default: the team setting, normally "ready")')
+    ap.add_argument("--launch", choices=["auto", "none"], default=None,
+                    help="auto: open a terminal with Claude Code; none: only show the command "
+                         "(default: your setting on the Setup page)")
+    ap.add_argument("--worktrees", help="folder for task worktrees (default: your setting, or <clone>-worktrees)")
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
     args = ap.parse_args()
     clone = Path(git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd())

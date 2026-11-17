@@ -4,7 +4,8 @@ Started in the background by emit.py: `python push.py <session>`.
 - Claimed tasks only: a local marker (claim.py) or the actor being an assignee on the issue.
   The assignee check is cached for 10 min. Without a claim nothing is sent.
 - The issue, not the PR, because there is no PR when the work starts.
-- Milestones, not every step (DEVSPRINTER_SIGNAL=milestones, the default): the comment is
+- Milestones, not every step (the default; set on the dashboard's Setup page or with
+  DEVSPRINTER_SIGNAL): the comment is
   only rewritten when the plan crosses 25, 50, 75 or 100 %, when the agent replans, when the
   session pauses or finishes, or every 15 minutes as a heartbeat so "last active" stays true.
   DEVSPRINTER_SIGNAL=steps updates it on every step instead.
@@ -18,11 +19,11 @@ sending anything.
 import argparse
 import datetime
 import json
-import os
 import subprocess
 import sys
 import time
 
+import config
 from emit import Lock, home, load_state, milestone, now_iso, progress, safe_id, save_state
 
 DEBOUNCE_S = 30
@@ -36,7 +37,7 @@ def marker(actor: str) -> str:
 
 
 def signal_mode() -> str:
-    return "steps" if os.environ.get("DEVSPRINTER_SIGNAL", "").strip().lower() == "steps" else "milestones"
+    return config.setting("signal")
 
 
 def signature(state: dict) -> list:
@@ -77,7 +78,7 @@ def render(state: dict) -> str:
     # A machine-readable line for collision protection (context.py). Hidden in GitHub's view.
     data = {"session": state["session"], "plan_rev": state["plan_rev"], "done": done,
             "total": total, "milestone": pct, "current": current, "ts": last_ts,
-            "type": state.get("last_type")}
+            "type": state.get("last_type"), "since": state.get("since")}
     # < and > are escaped, so a step title containing "-->" cannot end the HTML comment
     blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
     lines.insert(1, f"<!-- devsprinter-data {blob} -->")

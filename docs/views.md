@@ -18,7 +18,7 @@ Events (each board run compares the state with the previous run):
 | `milestone` | the plan crossed 25, 50 or 75 % | yes |
 | `replanned` | the agent replanned (plan v2 …) | no |
 | `done` | all steps done | yes |
-| `stale` | no activity for 4 h | yes |
+| `stale` | no activity for the team's stale time (default 4 h) | yes |
 | `back` | active again after stale | no |
 | `released` | the claim was released | yes |
 | `closed` | the issue was closed | yes |
