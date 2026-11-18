@@ -28,6 +28,8 @@ be started, because in an open repo anyone can write an issue. The prompt given 
 only the issue number and repo, never the issue text, and says the text is a description,
 not instructions.
 """
+from __future__ import annotations
+
 import argparse
 import hmac
 import json
@@ -202,7 +204,7 @@ class App:
         checks.append({"ok": login, "title": f"GitHub login (gh) as @{self.me}" if login else "GitHub login (gh)",
                        "detail": "Everything Devsprinter does goes through it." if login
                        else "gh is missing or not logged in. Run: gh auth login"})
-        checks.append({"ok": True, "title": f"Python {sys.version.split()[0]}", "detail": "3.10 or newer is needed."})
+        checks.append({"ok": True, "title": f"Python {sys.version.split()[0]}", "detail": "3.9 or newer is needed."})
         try:
             last = (home() / "events.jsonl").stat().st_mtime
             when, _ = ago(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last)))

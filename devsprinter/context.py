@@ -15,6 +15,8 @@ Says nothing when nothing is taken by someone else (zero noise). Always exits wi
 Stale uses the team's stale time from .github/devsprinter.json (config.py; default 4 h).
 Turn off on the dashboard's Setup page or with DEVSPRINTER_NO_CONTEXT=1.
 """
+from __future__ import annotations
+
 import datetime
 import json
 import re

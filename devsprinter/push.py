@@ -16,6 +16,8 @@ Started in the background by emit.py: `python push.py <session>`.
 By hand: `python push.py <session> --dry-run` prints the comment and the gh calls without
 sending anything.
 """
+from __future__ import annotations
+
 import argparse
 import datetime
 import json

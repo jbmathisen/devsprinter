@@ -2,6 +2,7 @@
 
 Run: python -m unittest discover -s tests
 """
+import ast
 import json
 import unittest
 from pathlib import Path
@@ -29,6 +30,19 @@ class PythonFallbackTest(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             self.assertIn("Bash(python3:*)", text, path.name)
             self.assertIn("use `python3`" if path.name != "claim.md" else "with `python3`", text, path.name)
+
+
+class Python39Test(unittest.TestCase):
+    def test_every_module_postpones_annotations(self):
+        """macOS ships Python 3.9, where `str | None` in a signature crashes at import."""
+        modules = sorted((ROOT / "devsprinter").glob("*.py"))
+        self.assertTrue(modules)
+        for path in modules:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            postponed = any(isinstance(node, ast.ImportFrom) and node.module == "__future__"
+                            and any(alias.name == "annotations" for alias in node.names)
+                            for node in tree.body)
+            self.assertTrue(postponed, f"{path.name} needs: from __future__ import annotations")
 
 
 if __name__ == "__main__":

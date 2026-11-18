@@ -39,7 +39,7 @@ Details, the event schema and what the hooks really receive are in [docs/archite
 
 ## Quick start
 
-**Requirements:** Claude Code, Python 3.10+ as `python` or `python3` on PATH (the `python3` that ships with macOS is often 3.9, which is too old: `brew install python`), and [`gh`](https://cli.github.com/) logged in (`gh auth login`). The repo you work in has a GitHub remote `origin`. No Python packages are needed.
+**Requirements:** Claude Code, Python 3.9+ as `python` or `python3` on PATH (the `python3` that ships with macOS works), and [`gh`](https://cli.github.com/) logged in (`gh auth login`). The repo you work in has a GitHub remote `origin`. No Python packages are needed.
 
 1. **Install the plugin** (each person, once):
    ```bash

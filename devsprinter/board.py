@@ -19,6 +19,8 @@ feed.py (Discord/Slack), projects.py (GitHub Projects), dashboard.py (web page) 
 
 Run by a GitHub Action (.github/workflows/devsprinter-board.yml) or locally with `gh`.
 """
+from __future__ import annotations
+
 import argparse
 import datetime
 import json

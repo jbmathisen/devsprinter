@@ -13,6 +13,8 @@ With no webhook the script does nothing and exits with 0, so the Action can alwa
 Only the issue number, issue title, account, milestone and plan are sent, never the agent's
 free text (step titles). Webhook addresses are never printed. `--dry-run` shows the messages.
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
