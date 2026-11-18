@@ -1,7 +1,7 @@
 ---
 description: Take a GitHub issue in this worktree (checks first that nobody else has it). Progress is then sent automatically at each milestone.
 argument-hint: <issue number> | --release
-allowed-tools: Bash(python:*)
+allowed-tools: Bash(python:*), Bash(python3:*)
 ---
 
 The user wants to claim an issue with Devsprinter. Arguments: `$ARGUMENTS`
@@ -11,6 +11,8 @@ Run exactly this command in the working folder, once, without adding anything (n
 ```
 python "${CLAUDE_PLUGIN_ROOT}/devsprinter/claim.py" $ARGUMENTS
 ```
+
+If `python` is not found (common on macOS and Linux), run the same command with `python3` instead.
 
 Then tell the user briefly, in their language, what happened, based on the output:
 - **Exit code 0:** the issue is claimed (or released with `--release`). From now on the plan's

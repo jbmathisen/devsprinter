@@ -39,7 +39,7 @@ Details, the event schema and what the hooks really receive are in [docs/archite
 
 ## Quick start
 
-**Requirements:** Claude Code, Python 3.10+ as `python` on PATH, and [`gh`](https://cli.github.com/) logged in (`gh auth login`). The repo you work in has a GitHub remote `origin`. No Python packages are needed.
+**Requirements:** Claude Code, Python 3.10+ as `python` or `python3` on PATH (the `python3` that ships with macOS is often 3.9, which is too old: `brew install python`), and [`gh`](https://cli.github.com/) logged in (`gh auth login`). The repo you work in has a GitHub remote `origin`. No Python packages are needed.
 
 1. **Install the plugin** (each person, once):
    ```bash
@@ -94,7 +94,7 @@ Local state and logs live in `~/.devsprinter/`.
 - Milestone signals and the interactive dashboard (Start, Release) are verified live against a test repo on GitHub, with the hook payloads the plan tools really send.
 - The Setup page (health check, presets, settings) is checked in the browser against a real repo; saving the team file to GitHub is covered by unit tests.
 - The Discord/Slack feed and GitHub Projects sync are covered by unit tests.
-- **Not yet:** macOS and Linux are untested (the hooks call `python`; on systems where only `python3` exists, add an alias). Stale claims are shown, not released automatically. The board workflow checks for stale tasks once an hour, so with a stale time under 2 h change its schedule to every 15 minutes (Setup tells you). Opening the Claude desktop app directly from Start is not supported; Start opens a terminal, or shows the command with `--launch none`.
+- **Not yet:** macOS and Linux have passed the unit tests but are not yet verified with real sessions (see [docs/testing.md](docs/testing.md)). Stale claims are shown, not released automatically. The board workflow checks for stale tasks once an hour, so with a stale time under 2 h change its schedule to every 15 minutes (Setup tells you). Opening the Claude desktop app directly from Start is not supported; Start opens a terminal, or shows the command with `--launch none`.
 
 ## Repo layout
 ```
@@ -103,7 +103,7 @@ commands/          /devsprinter:claim, /devsprinter:board, /devsprinter:dashboar
 hooks/hooks.json   SessionStart, UserPromptSubmit, PostToolUse (plan tools), Stop, SessionEnd
 devsprinter/       emit, push, context, claim, board, feed, projects, dashboard, serve, config (stdlib only)
 tests/             unit tests with real hook payloads; no network
-docs/              architecture, views, demo script, example data and screenshots
+docs/              architecture, views, demo script, test checklist, example data and screenshots
 .github/workflows/ devsprinter-board.yml (board and views), tests.yml (CI)
 ```
 
