@@ -192,3 +192,36 @@ class ActTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InputTest(unittest.TestCase):
+    """Issues open for everyone's input: listed apart, nobody takes them, input is a comment."""
+
+    def make(self):
+        team = {**TEAM, "input_labels": ["input"]}
+        issues = [issue(2, "Which core sentence?", labels=["input"]), issue(3, "Free one", labels=["ready"])]
+        return sprint.Sprint("o/r", "eve", issues, [], team)
+
+    def test_listed_as_open_for_input(self):
+        s = self.make()
+        self.assertEqual([(f["n"], f["group"]) for f in s.free], [(2, "input"), (3, "ready")])
+        self.assertIn("Open for input from everyone (1)", sprint.text_start(s))
+        self.assertIn("#2 Which core sentence?", sprint.text_tasks(s))
+        self.assertIn("Open for input from everyone", sprint.text_review(s))
+        md = board.render(s.issues, team=s.team, masters=["jb"])
+        self.assertIn("### Open for input: comment, no need to take it (1)\n- #2 Which core sentence?", md)
+        with tempfile.TemporaryDirectory() as tmp:
+            html = sprint.write_dashboard(s, s.issues, Path(tmp) / "d.html").read_text(encoding="utf-8")
+        self.assertIn("Open for input", html)
+
+    def test_take_points_to_a_comment_instead(self):
+        posted = []
+        real = sprint.post
+        sprint.post = lambda repo, n, text: posted.append((n, text)) or True
+        try:
+            code, text = sprint.do_take(self.make(), 2)
+        finally:
+            sprint.post = real
+        self.assertEqual(code, sprint.TAKEN)
+        self.assertEqual(posted, [])
+        self.assertIn("deliver 2 --comment-file", text)

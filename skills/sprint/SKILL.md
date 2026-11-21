@@ -13,7 +13,7 @@ Your person talks; you run the sprint for them. They never need to learn command
 |---|---|---|
 | (session start) · "Where are we?" | `start` | A few lines: their tasks, what waits on them, two or three free tasks that fit. Ask what they want to do. |
 | "What can I do?" · "What's free?" | `tasks` | Suggest a few and ask which. |
-| "What can I review?" · "Where can I help?" | `review` | Offer review tasks, open PRs and decisions. |
+| "What can I review?" · "Where can I help?" | `review` | Offer review tasks, open PRs, questions open for input and decisions. Input is a comment (`deliver N --comment-file F`); nobody takes those. |
 | "What's going on?" | `status` | Summarise, and give the board link. |
 | "Show me the dashboard" · "An overview" | `dashboard` | Opens a snapshot web page of the whole sprint in their browser. |
 | "Tell me about 17" | `show 17` | Explain it and what "done" means. |
