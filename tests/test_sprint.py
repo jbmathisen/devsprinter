@@ -112,12 +112,19 @@ class DashboardTest(unittest.TestCase):
             path = sprint.write_dashboard(s, [s.board_issue] + s.issues, Path(tmp) / "d.html")
             html = path.read_text(encoding="utf-8")
         self.assertIn("Free to take", html)
-        self.assertIn("Not ready yet", html)
+        self.assertIn("Not ready yet (1)", html)
         self.assertIn("Waiting on a decision", html)
         self.assertIn("waiting on the board", html)
-        self.assertIn("Open pull requests", html)
+        self.assertIn("Pull requests", html)
         self.assertIn("fixes #17", html)
-        self.assertIn("a snapshot", html)
+        # the five lanes, in flow order, and the phone tabs that switch them
+        lanes = [html.index(f'class="lane lane-{k}"') for k in ("free", "progress", "waiting", "review", "done")]
+        self.assertEqual(lanes, sorted(lanes))
+        self.assertIn('id="lane-progress" class="sr" checked', html)
+        self.assertIn('<label for="lane-review"', html)
+        self.assertIn("PR #30 · waiting on @jb", html)
+        self.assertNotIn("🙋", html)  # drawn dots, not emoji
+        self.assertIn("A snapshot", html)
         self.assertNotIn('http-equiv="refresh"', html)  # a local file can't refresh its data
         self.assertNotIn("​", html)
 

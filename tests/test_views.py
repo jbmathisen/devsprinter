@@ -186,7 +186,7 @@ class DashboardTest(unittest.TestCase):
     def test_interactive_render_has_my_work_and_start_only_when_ready(self):
         page = dashboard.render(self.data, app={"me": "JB", "ready_label": "ready", "nonce": "n0nce"})
         self.assertIn("My work (@JB)", page)
-        my_work = page.split("My work")[1].split("<h2>Team")[0]
+        my_work = page.split("My work (@")[1].split('class="layout"')[0]
         self.assertIn("#5</a>", my_work)
         self.assertIn('data-act="release" data-n="5"', my_work)
         self.assertNotIn("#3</a>", my_work)
