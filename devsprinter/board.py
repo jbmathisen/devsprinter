@@ -25,6 +25,8 @@ comment ids it has handled are kept in the saved state.
 
 Run by a GitHub Action (.github/workflows/devsprinter-board.yml) or locally with `gh`.
 """
+from __future__ import annotations
+
 import argparse
 import datetime
 import json
@@ -46,7 +48,8 @@ MAX_SEEN = 300
 REPLY_MARKER = "<!-- devsprinter-reply -->"
 QUERY = """query($owner:String!,$name:String!){repository(owner:$owner,name:$name){
 issues(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
-id number title body isPinned assignees(first:10){nodes{login}} labels(first:20){nodes{name}}
+id number title body isPinned authorAssociation author{__typename login}
+assignees(first:10){nodes{login}} labels(first:20){nodes{name}}
 comments(last:50){nodes{id createdAt authorAssociation author{__typename login} body}}}}
 pullRequests(states:OPEN,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
 number title url isDraft reviewDecision author{login} closingIssuesReferences(first:10){nodes{number}}}}}}"""
@@ -110,8 +113,19 @@ def cell(text) -> str:
     return str(text or "").replace("|", "\\|").replace("\n", " ")
 
 
+BOARD_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+
 def is_board(issue: dict) -> bool:
-    return (issue.get("body") or "").startswith(BOARD_MARKER)
+    """The Sprint board: the marker, in an issue opened by the board Action or by the team.
+    Anyone can open an issue that starts with the marker; without this check it would be
+    taken as the board, pinned, and its hidden state (events, handled commands) trusted."""
+    if not (issue.get("body") or "").startswith(BOARD_MARKER):
+        return False
+    author = issue.get("author") or {}
+    if author.get("__typename") == "Bot" and author.get("login") in ("github-actions", "github-actions[bot]"):
+        return True
+    return issue.get("authorAssociation") in BOARD_AUTHORS
 
 
 def labels_of(issue: dict) -> list[str]:

@@ -97,5 +97,18 @@ class PrCheckTest(unittest.TestCase):
         self.assertFalse(prcheck.trusted("stranger", "FIRST_TIME_CONTRIBUTOR", team, ["jb"]))
 
 
+class DiffPathsTest(unittest.TestCase):
+    def test_paths_come_from_the_diff_too(self):
+        """gh's file list stops at 100: a protected file further down must still be flagged."""
+        diff = DIFF + ("diff --git a/x b/.github/workflows/ci.yml\nsimilarity index 90%\n"
+                       "rename from x\nrename to .github/workflows/ci.yml\n")
+        paths = prcheck.diff_paths(diff)
+        self.assertIn("CLAUDE.md", paths)
+        self.assertIn(".github/workflows/ci.yml", paths)
+        self.assertNotIn("/dev/null", paths)
+        found = prcheck.check(paths, [], {}, {})
+        self.assertIn(".github/workflows/ci.yml", [f["where"] for f in found])
+
+
 if __name__ == "__main__":
     unittest.main()

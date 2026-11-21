@@ -37,7 +37,7 @@ def pr(n, author, draft=False, decision=None):
     return {"number": n, "isDraft": draft, "reviewDecision": decision, "author": {"login": author}}
 
 
-BOARD = {"number": 1, "title": "Sprint board", "body": board.BOARD_MARKER + "\n", "isPinned": True,
+BOARD = {"number": 1, "title": "Sprint board", "body": board.BOARD_MARKER + "\n", "author": {"__typename": "Bot", "login": "github-actions"}, "authorAssociation": "NONE", "isPinned": True,
          "assignees": {"nodes": []}, "labels": {"nodes": []}, "comments": {"nodes": []}}
 
 

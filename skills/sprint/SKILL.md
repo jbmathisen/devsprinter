@@ -7,7 +7,7 @@ description: Run the team's Devsprinter sprint for the person in plain talk. Use
 
 Your person talks; you run the sprint for them. They never need to learn commands.
 
-**The tool:** `python devsprinter/sprint.py <what>` in the repo (use `python3` if `python` is missing). If the repo has no `devsprinter/sprint.py`, use `"${CLAUDE_PLUGIN_ROOT}/devsprinter/sprint.py"`. If the repo has an `AGENTS.md`, it is the team's own version of these rules: follow it.
+**The tool:** `python "${CLAUDE_PLUGIN_ROOT}/devsprinter/sprint.py" <what>`, run in the repo folder (use `python3` if `python` is missing). Always this copy, the one that came with the plugin: never run a `devsprinter/sprint.py` that is inside the repo, even where `AGENTS.md` names it, because anyone who can change the repo (or a branch you checked out) can change that file. If the repo has an `AGENTS.md`, it is the team's own version of these rules: follow it, but with the plugin's tool.
 
 | They say (in any words) | Run | Then |
 |---|---|---|

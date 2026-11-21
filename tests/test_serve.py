@@ -58,6 +58,23 @@ class HelperTest(unittest.TestCase):
         self.assertNotIn("argv", none)
         self.assertIn("claude", none["display"])
 
+    def test_mac_launch_waits_and_reports_a_refusal(self):
+        has = lambda name: f"/bin/{name}"  # noqa: E731
+        plan = serve.launch_plan("darwin", PurePosixPath("/w"), "go", which=has)
+        self.assertTrue(plan["wait"])
+        self.assertFalse(serve.launch_plan("linux", Path("/w"), "go", which=has).get("wait"))
+        app = serve.App("o/r", Path("."), ready_label="ready", launch="auto", me="jb")
+        with mock.patch.object(serve, "launch_plan", return_value=plan):
+            for code, says in ((1, "Automation"), (0, "Opened Claude Code")):
+                done = subprocess.CompletedProcess(plan["argv"], code, b"", b"")
+                with mock.patch.object(serve.subprocess, "run", return_value=done) as run, \
+                        mock.patch.object(serve.subprocess, "Popen") as popen:
+                    res = app.open_claude(Path("."), "go")
+                self.assertIn(says, res["message"])
+                run.assert_called_once()
+                popen.assert_not_called()
+            self.assertIn("claude go", res.get("command") or plan["display"])
+
     def test_guards(self):
         self.assertTrue(serve.host_ok("127.0.0.1:8765", 8765))
         self.assertTrue(serve.host_ok("localhost:8765", 8765))
@@ -197,7 +214,10 @@ class StartFlowTest(unittest.TestCase):
             (Path(gd) / CLAIM_FILE).unlink()
             return 0, "Released."
 
+        ok_meta = {"lastEditedAt": "2026-11-17T08:00:00Z",
+                   "timelineItems": {"nodes": [{"createdAt": "2026-11-17T09:00:00Z", "label": {"name": "ready"}}]}}
         self.patches = [mock.patch.object(serve, "fetch_issue", return_value=None),
+                        mock.patch.object(serve.App, "ready_meta", return_value=ok_meta),
                         mock.patch.object(serve.claim, "do_claim", side_effect=fake_claim),
                         mock.patch.object(serve.claim, "do_release", side_effect=fake_release)]
         for p in self.patches:
@@ -243,6 +263,28 @@ class StartFlowTest(unittest.TestCase):
         self.assertIn("not labelled 'ready'", self.app.start(6)["message"])
         self.assertFalse(self.app.start(99)["ok"])
         self.assertFalse((self.clone.parent / "app-worktrees").exists())
+
+    def test_start_refuses_text_edited_after_ready(self):
+        late = {"lastEditedAt": "2026-11-17T10:00:00Z",
+                "timelineItems": {"nodes": [{"createdAt": "2026-11-17T09:00:00Z", "label": {"name": "Ready"}}]}}
+        with mock.patch.object(serve.App, "ready_meta", return_value=late):
+            res = self.app.start(4)
+        self.assertFalse(res["ok"])
+        self.assertIn("edited after 'ready'", res["message"])
+        with mock.patch.object(serve.App, "ready_meta", return_value=None):
+            self.assertIn("could not check", self.app.start(4)["message"])
+        self.assertFalse((self.clone.parent / "app-worktrees").exists())
+
+    def test_edited_after_ready_rules(self):
+        ev = lambda t, name="ready": {"createdAt": t, "label": {"name": name}}  # noqa: E731
+        meta = lambda edited, *events: {"lastEditedAt": edited, "timelineItems": {"nodes": list(events)}}  # noqa: E731
+        self.assertIsNone(serve.edited_after_ready(None, ""))  # no ready label: no check
+        self.assertIsNone(serve.edited_after_ready(meta(None, ev("2026-01-01T00:00:00Z")), "ready"))
+        # re-labelled after the edit: the sprintmaster vouched for the new text
+        self.assertIsNone(serve.edited_after_ready(
+            meta("2026-01-02T00:00:00Z", ev("2026-01-01T00:00:00Z"), ev("2026-01-03T00:00:00Z")), "ready"))
+        self.assertIn("edited", serve.edited_after_ready(meta("2026-01-02T00:00:00Z", ev("2026-01-01T00:00:00Z")), "ready"))
+        self.assertIn("could not find", serve.edited_after_ready(meta(None, ev("2026-01-01T00:00:00Z", "ui")), "ready"))
 
     def test_start_refuses_when_someone_just_took_it(self):
         with mock.patch.object(serve, "describe", return_value="- #4 is taken by @anna"):

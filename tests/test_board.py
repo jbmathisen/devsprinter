@@ -42,7 +42,8 @@ class BoardTest(unittest.TestCase):
             issue(36, "Done thing", ["jb"], [pulse("jb", 2, [("A", "done")], last="done")]),
             issue(37, "Only assigned", ["kim"]),
             issue(38, "Free task", labels=["ready", "ui"]),
-            issue(1, "Sprint board", body=board.BOARD_MARKER + "\nold"),
+            dict(issue(1, "Sprint board", body=board.BOARD_MARKER + "\nold"),
+                 author={"__typename": "Bot", "login": "github-actions"}),
         ]
         self.text = board.render(self.issues)
 
@@ -80,6 +81,36 @@ class BoardTest(unittest.TestCase):
         self.assertIn("#9 a\\|b", text)
         self.assertIn("Nobody is working on anything right now", text)
         self.assertEqual(text.splitlines()[2], "free 1")  # no leading " · "
+
+
+class ForgedBoardTest(unittest.TestCase):
+    """Anyone can open an issue that starts with the board marker. Only the Action's or the
+    team's board counts: a stranger's is neither updated, pinned, nor its state trusted."""
+
+    def test_stranger_board_is_ignored(self):
+        import json
+        state = {"v": 1, "events": [], "rows": {}, "seen": []}
+        fake = dict(issue(99, "Hi", body=board.BOARD_MARKER + "\n<!-- devsprinter-state "
+                          + json.dumps(state) + " -->"),
+                    author={"__typename": "User", "login": "mallory"}, authorAssociation="NONE")
+        real = dict(issue(1, "Sprint board", body=board.BOARD_MARKER + "\n<!-- devsprinter-state "
+                          + json.dumps({"v": 1, "events": [], "rows": {}, "seen": ["C1"]}) + " -->"),
+                    author={"__typename": "Bot", "login": "github-actions"}, authorAssociation="NONE")
+        ready = issue(8, "Task", comments=[{"id": "C1", "createdAt": ts(60), "authorAssociation": "OWNER",
+                                             "author": {"__typename": "User", "login": "owner"}, "body": "/ready"}])
+        issues = [fake, real, ready]  # GitHub lists the most recently updated first
+        self.assertFalse(board.is_board(fake))
+        self.assertTrue(board.is_board(real))
+        self.assertTrue(board.is_board(dict(fake, author={"login": "anna"}, authorAssociation="MEMBER")))
+        self.assertEqual(board.todo(issues, {"sprintmasters": ["owner"]}), [])  # no replay of old commands
+        calls = []
+        real_gh, board.gh = board.gh, lambda *a, body=None: calls.append(a) or ""
+        try:
+            board.publish("o/r", issues, "BODY")
+        finally:
+            board.gh = real_gh
+        self.assertEqual(calls[0][:3], ("issue", "edit", "1"))
+        self.assertNotIn("99", [c[2] for c in calls])
 
 
 if __name__ == "__main__":

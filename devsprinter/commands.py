@@ -17,6 +17,8 @@ after the command is data, cut to 40 characters. Commands from bots are ignored.
 state and what the Action should do (assign, unassign, reply, add a label). board.py turns the
 people into rows and, in the Action, carries out the actions once per comment.
 """
+from __future__ import annotations
+
 import re
 
 COMMANDS = ("claim", "join", "release", "done", "waiting", "back", "ready")

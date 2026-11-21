@@ -9,7 +9,7 @@ Devsprinter is a Claude Code plugin: the repo root is the plugin (`.claude-plugi
 - Local dashboard: `python devsprinter/serve.py --no-browser --launch none`
 
 ## Rules
-- Standard library only, Python 3.10+. Scripts must work on Windows, macOS and Linux.
+- Standard library only, Python 3.9+. Every module starts with `from __future__ import annotations`, so `str | None` hints work on 3.9. Scripts must work on Windows, macOS and Linux.
 - Hook scripts (`emit.py`, `context.py`, `push.py`) always exit 0 and never block; errors go to `~/.devsprinter/errors.log`.
 - Windows consoles are cp1252: any script that prints non-ASCII calls `sys.stdout.reconfigure(encoding="utf-8")`. Send text to `gh` as bytes, not text mode (otherwise `\n` becomes `\r\n`).
 - Never send file contents, prompts, answers or secrets anywhere. Step titles are cut to 60 characters.

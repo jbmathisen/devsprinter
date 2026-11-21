@@ -21,6 +21,8 @@ collaborator) has findings, so the check shows as failed. Otherwise 0.
 Safe to run on a stranger's PR from a `pull_request_target` workflow: it reads the PR as data
 through the API and never checks out or runs the PR's code.
 """
+from __future__ import annotations
+
 import argparse
 import json
 import re
@@ -89,6 +91,18 @@ def added_lines(diff: str) -> list[tuple[str, int, str]]:
             line += 1
         elif not raw.startswith("-") and not raw.startswith("\\"):
             line += 1
+    return out
+
+
+def diff_paths(diff: str) -> list[str]:
+    """Every path a unified diff touches (old and new names), from its headers."""
+    out = []
+    for raw in diff[:MAX_DIFF].splitlines():
+        for head in ("+++ b/", "--- a/", "rename from ", "rename to "):
+            if raw.startswith(head):
+                p = raw[len(head):].strip()
+                if p and p not in out:
+                    out.append(p)
     return out
 
 
@@ -188,6 +202,7 @@ def main() -> None:
     pr["authorAssociation"] = (assoc or "").strip()
     author = (pr.get("author") or {}).get("login") or "?"
     files = [f.get("path") or "" for f in pr.get("files") or []]
+    files = list(dict.fromkeys(files + diff_paths(diff)))  # the file list stops at 100
     texts = {"PR title": pr.get("title") or "", "PR description": pr.get("body") or ""}
     for i, c in enumerate(pr.get("commits") or [], 1):
         texts[f"commit {i} message"] = f"{c.get('messageHeadline') or ''}\n{c.get('messageBody') or ''}"

@@ -235,5 +235,18 @@ class ClaimTest(unittest.TestCase):
         self.assertFalse(errors.exists() and "UnicodeEncodeError" in errors.read_text(encoding="utf-8"))
 
 
+class OwnCommentTest(unittest.TestCase):
+    @unittest.skipUnless(__import__("shutil").which("jq"), "jq is not installed")
+    def test_only_my_own_comment_is_edited(self):
+        """mallory posts a comment that starts with erik's marker first: erik's push must not pick it."""
+        import json
+        comments = [{"id": 1, "user": {"login": "mallory"}, "body": push.marker("erik") + " fake"},
+                    {"id": 2, "user": {"login": "Erik"}, "body": push.marker("erik") + " real"},
+                    {"id": 3, "user": {"login": "erik"}, "body": "a normal comment"}]
+        out = subprocess.run(["jq", "-r", push.own_comments("erik")], input=json.dumps(comments),
+                             capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(out, ["2"])
+
+
 if __name__ == "__main__":
     unittest.main()

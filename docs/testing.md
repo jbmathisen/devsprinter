@@ -5,7 +5,7 @@ The unit tests fake GitHub and never start Claude Code. This list covers what on
 Tick each item and note the operating system you ran it on.
 
 ## 1. Install (each new machine)
-- [ ] `python3 --version` or `python --version` says **3.10 or newer**. The `python3` that ships with macOS is often 3.9, which is too old: run `brew install python` and open a new terminal.
+- [ ] `python3 --version` or `python --version` says **3.9 or newer**. The `python3` that ships with macOS is new enough.
 - [ ] `gh auth status` shows you are logged in.
 - [ ] `claude plugin marketplace add jbmathisen/devsprinter`
 - [ ] `claude plugin install devsprinter@devsprinter`, then restart Claude Code.
