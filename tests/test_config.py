@@ -35,9 +35,24 @@ def pulse_body(actor="erik", last=5, since=80, done=1, total=4):
 
 class TeamSettingsTest(unittest.TestCase):
     def test_defaults_and_cleaning(self):
-        self.assertEqual(config.clean_team(None), {"quiet_minutes": 30, "stale_minutes": 240, "ready_label": "ready"})
+        self.assertEqual(config.clean_team(None), config.TEAM_DEFAULTS)
         t = config.clean_team({"quiet_minutes": 10, "stale_minutes": 5, "ready_label": "  go\nnow "})
-        self.assertEqual(t, {"quiet_minutes": 10, "stale_minutes": 11, "ready_label": "go now"})
+        self.assertEqual({k: t[k] for k in ("quiet_minutes", "stale_minutes", "ready_label")},
+                         {"quiet_minutes": 10, "stale_minutes": 11, "ready_label": "go now"})
+
+    def test_open_sprint_settings(self):
+        t = config.clean_team({"sprintmasters": ["@anna", "bad name", "Bo", "bo", "cy"],
+                               "who_can_claim": "everyone", "claim_stale_hours": -5,
+                               "waiting_labels": {"styrelsen": "the board", " x ": 7, "": "y"},
+                               "trusted": "anna", "content_types": ["md", ".HTML", ".exe!", "../x"]})
+        self.assertEqual(t["sprintmasters"], ["anna", "Bo"])  # max two, @ stripped, no duplicates
+        self.assertEqual(t["who_can_claim"], "anyone")
+        self.assertEqual(t["claim_stale_hours"], 1)
+        self.assertEqual(t["waiting_labels"], {"styrelsen": "the board", "x": "x"})
+        self.assertEqual(t["trusted"], [])
+        self.assertEqual(t["content_types"], [".md", ".html"])
+        self.assertEqual(config.sprintmasters({}, "owner/repo"), ["owner"])
+        self.assertEqual(config.sprintmasters({"sprintmasters": ["anna"]}, "owner/repo"), ["anna"])
         t = config.clean_team({"quiet_minutes": "x", "stale_minutes": True, "ready_label": 7})
         self.assertEqual(t, config.TEAM_DEFAULTS)
         self.assertEqual(config.clean_team({"stale_minutes": 10 ** 9})["stale_minutes"], config.MAX_MINUTES)

@@ -5,7 +5,7 @@
     {
       "name": "devsprinter",
       "source": "./",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "description": "Claim issues, automatic milestone progress on the issue, collision protection between agents, and a sprint board and dashboard."
     }
   ]

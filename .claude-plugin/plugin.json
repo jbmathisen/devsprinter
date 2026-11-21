@@ -1,6 +1,6 @@
 {
   "name": "devsprinter",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "See who is working on what, stop two agents starting the same task, and start your own AI on a free task from a dashboard. Progress comes from the agent's own plan, sent at 25/50/75/100 %.",
   "author": {"name": "jbmathisen"},
   "homepage": "https://github.com/jbmathisen/devsprinter",

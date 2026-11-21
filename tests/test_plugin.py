@@ -31,5 +31,27 @@ class PythonFallbackTest(unittest.TestCase):
             self.assertIn("use `python3`" if path.name != "claim.md" else "with `python3`", text, path.name)
 
 
+class WorkflowSafetyTest(unittest.TestCase):
+    """pull_request_target has a write token: these workflows must never run a PR's code."""
+
+    def test_pr_workflows_never_check_out_the_pr(self):
+        for name in ("devsprinter-board.yml", "devsprinter-prcheck.yml"):
+            text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("pull_request_target", text, name)
+            self.assertNotIn("pull_request.head", text, name)
+            self.assertNotIn("ref:", text, name)
+            self.assertIn("persist-credentials: false", text, name)
+            # PR data only reaches a shell through env, never pasted into a command
+            for line in text.splitlines():
+                if line.strip().startswith("run:"):
+                    self.assertNotIn("github.event.pull_request", line, name)
+                    self.assertNotIn("github.event.comment", line, name)
+
+    def test_board_carries_out_commands(self):
+        text = (ROOT / ".github" / "workflows" / "devsprinter-board.yml").read_text(encoding="utf-8")
+        self.assertIn("--act", text)
+        self.assertIn("github.event.comment.user.type != 'Bot'", text)
+
+
 if __name__ == "__main__":
     unittest.main()
