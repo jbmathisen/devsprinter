@@ -13,6 +13,15 @@ import feed  # noqa: E402
 import projects  # noqa: E402
 from test_board import issue  # noqa: E402
 
+
+def board_issue_of(body):
+    return bot_board(1, "Sprint board", body)
+
+
+def bot_board(n, title, body):
+    """A board issue as the Action opens it (only those count as the board)."""
+    return dict(issue(n, title, body=body), author={"__typename": "Bot", "login": "github-actions"})
+
 NOW = "2026-11-12T10:00:00Z"
 
 
@@ -72,12 +81,12 @@ class BuildTest(unittest.TestCase):
         body, state, new = board.build(issues)
         self.assertEqual(new, [])  # first run
         self.assertIn("<!-- devsprinter-state ", body)
-        board_issue = issue(1, "Sprint board", body=body)
+        board_issue = board_issue_of(body)
         issues2 = [issue(5, "New thing", ["erik"]), issue(6, "Free", ["anna"]), board_issue]
         body2, state2, new2 = board.build(issues2)
         self.assertEqual([(e["type"], e["n"], e["who"]) for e in new2], [("claimed", 6, "anna")])
         self.assertIn("Recent events", body2)
-        self.assertEqual(board.read_state([issue(1, "x", body=body2)])["events"], state2["events"])
+        self.assertEqual(board.read_state([bot_board(1, "x", body2)])["events"], state2["events"])
 
     def test_fallback_snapshot_gives_events_without_a_board_issue(self):
         _, state, _ = board.build([issue(5, "Thing")])
@@ -90,13 +99,13 @@ class BuildTest(unittest.TestCase):
         state_line = next(ln for ln in body.splitlines() if ln.startswith("<!-- devsprinter-state"))
         self.assertEqual(state_line.count("-->"), 1)
         self.assertTrue(state_line.endswith(" -->"))
-        self.assertIsNotNone(board.read_state([issue(1, "x", body=body)]))
+        self.assertIsNotNone(board.read_state([bot_board(1, "x", body)]))
 
     def test_events_capped(self):
         prev = {"rows": {}, "events": [{"ts": NOW, "type": "milestone", "n": 1, "title": "t", "who": "a",
                                         "plan": "–", "pct": 25}] * 150}
         body = board.render([], state=prev)
-        issues = [issue(1, "x", body=body), issue(2, "y", ["a"])]
+        issues = [bot_board(1, "x", body), issue(2, "y", ["a"])]
         _, state, _ = board.build(issues)
         self.assertEqual(len(state["events"]), board.MAX_EVENTS)
         self.assertEqual(state["events"][-1]["type"], "claimed")
@@ -121,6 +130,14 @@ class FeedTest(unittest.TestCase):
         line = feed.lines(self.events[:1], "o/r", "Slack")[0]
         self.assertIn("Title &lt;b&gt;&amp;", line)
         self.assertIn("<https://github.com/o/r/issues/3|open>", line)
+
+    def test_slack_escapes_every_field(self):
+        """A number or plan from saved state must not ping the channel or add a disguised link."""
+        evil = {**self.events[0], "type": "closed", "n": "<!channel> <https://evil.example|Click>"}
+        line = feed.lines([evil], "o/r", "Slack")[0]
+        self.assertNotIn("<!channel>", line)
+        self.assertNotIn("<https://evil.example", line)
+        self.assertNotIn("issues/<", line)
 
     def test_chunks_respect_limit(self):
         parts = feed.chunks(["x" * 800] * 5, limit=1900)
@@ -186,7 +203,7 @@ class DashboardTest(unittest.TestCase):
     def test_interactive_render_has_my_work_and_start_only_when_ready(self):
         page = dashboard.render(self.data, app={"me": "JB", "ready_label": "ready", "nonce": "n0nce"})
         self.assertIn("My work (@JB)", page)
-        my_work = page.split("My work")[1].split("<h2>Team")[0]
+        my_work = page.split("My work (@")[1].split('class="layout"')[0]
         self.assertIn("#5</a>", my_work)
         self.assertIn('data-act="release" data-n="5"', my_work)
         self.assertNotIn("#3</a>", my_work)

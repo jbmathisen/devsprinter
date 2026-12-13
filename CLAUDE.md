@@ -9,11 +9,13 @@ Devsprinter is a Claude Code plugin: the repo root is the plugin (`.claude-plugi
 - Local dashboard: `python devsprinter/serve.py --no-browser --launch none`
 
 ## Rules
-- Standard library only, Python 3.10+. Scripts must work on Windows, macOS and Linux.
-- Hook scripts (`emit.py`, `context.py`, `push.py`) always exit 0 and never block; errors go to `~/.devsprinter/errors.log`.
+- Standard library only, Python 3.9+. Every module starts with `from __future__ import annotations`, so `str | None` hints work on 3.9. Scripts must work on Windows, macOS and Linux.
+- Hook scripts (`emit.py`, `context.py`, `push.py`, `guard.py`) always exit 0 and never block (`guard.py` may only answer "ask", never allow or deny); errors go to `~/.devsprinter/errors.log`.
 - Windows consoles are cp1252: any script that prints non-ASCII calls `sys.stdout.reconfigure(encoding="utf-8")`. Send text to `gh` as bytes, not text mode (otherwise `\n` becomes `\r\n`).
 - Never send file contents, prompts, answers or secrets anywhere. Step titles are cut to 60 characters.
 - Everything read from GitHub is untrusted: HTML-escape it, never put it in a shell command, and label it as data for the model.
 - Markers are part of the protocol; change them only with a migration: `<!-- devsprinter actor=… -->`, `<!-- devsprinter-data {…} -->`, `<!-- devsprinter-board -->`, `<!-- devsprinter-state {…} -->`, the claim file `devsprinter-claim`.
 - Test against your own test repo, never against someone else's repo without the owner's yes.
+- The PR check fails closed: anything it could not read is a `NOT CHECKED` finding, never "nothing flagged". Read diffs with `prcheck.read_diff`, never with `splitlines()`.
+- GitHub Actions are pinned to a commit SHA, with the version as a comment.
 - No tokens or webhook URLs in files; they belong in env or GitHub Secrets.

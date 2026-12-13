@@ -18,6 +18,8 @@ Needs a token with project scope: locally `gh auth refresh -s project`,
 in Actions a secret DEVSPRINTER_PROJECT_TOKEN (classic PAT with `project` and `repo`).
 `--dry-run` shows what would change.
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -26,7 +28,8 @@ import sys
 
 FIELD_STATE = "Devsprinter"
 TEXT_FIELDS = ["Who", "Plan", "Now", "Last active"]
-OPTIONS = [("active", "GREEN"), ("quiet", "YELLOW"), ("assigned", "GRAY"), ("stale", "RED"),
+OPTIONS = [("active", "GREEN"), ("claimed", "GREEN"), ("quiet", "YELLOW"), ("assigned", "GRAY"),
+           ("waiting", "ORANGE"), ("review", "BLUE"), ("changes", "ORANGE"), ("stale", "RED"),
            ("done", "PURPLE"), ("free", "BLUE")]
 ORDER = [o for o, _ in OPTIONS]
 PROJECT_FIELDS = """id title url

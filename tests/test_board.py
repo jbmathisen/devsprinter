@@ -3,6 +3,7 @@
 Run: python -m unittest discover -s tests
 """
 import datetime
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -42,7 +43,8 @@ class BoardTest(unittest.TestCase):
             issue(36, "Done thing", ["jb"], [pulse("jb", 2, [("A", "done")], last="done")]),
             issue(37, "Only assigned", ["kim"]),
             issue(38, "Free task", labels=["ready", "ui"]),
-            issue(1, "Sprint board", body=board.BOARD_MARKER + "\nold"),
+            dict(issue(1, "Sprint board", body=board.BOARD_MARKER + "\nold"),
+                 author={"__typename": "Bot", "login": "github-actions"}),
         ]
         self.text = board.render(self.issues)
 
@@ -80,6 +82,63 @@ class BoardTest(unittest.TestCase):
         self.assertIn("#9 a\\|b", text)
         self.assertIn("Nobody is working on anything right now", text)
         self.assertEqual(text.splitlines()[2], "free 1")  # no leading " · "
+
+
+class ForgedBoardTest(unittest.TestCase):
+    """Anyone can open an issue that starts with the board marker. Only the Action's or the
+    team's board counts: a stranger's is neither updated, pinned, nor its state trusted."""
+
+    def test_stranger_board_is_ignored(self):
+        import json
+        state = {"v": 1, "events": [], "rows": {}, "seen": []}
+        fake = dict(issue(99, "Hi", body=board.BOARD_MARKER + "\n<!-- devsprinter-state "
+                          + json.dumps(state) + " -->"),
+                    author={"__typename": "User", "login": "mallory"}, authorAssociation="NONE")
+        real = dict(issue(1, "Sprint board", body=board.BOARD_MARKER + "\n<!-- devsprinter-state "
+                          + json.dumps({"v": 1, "events": [], "rows": {}, "seen": ["C1"]}) + " -->"),
+                    author={"__typename": "Bot", "login": "github-actions"}, authorAssociation="NONE")
+        ready = issue(8, "Task", comments=[{"id": "C1", "createdAt": ts(60), "authorAssociation": "OWNER",
+                                             "author": {"__typename": "User", "login": "owner"}, "body": "/ready"}])
+        issues = [fake, real, ready]  # GitHub lists the most recently updated first
+        self.assertFalse(board.is_board(fake))
+        self.assertTrue(board.is_board(real))
+        self.assertTrue(board.is_board(dict(fake, author={"login": "anna"}, authorAssociation="MEMBER")))
+        self.assertEqual(board.todo(issues, {"sprintmasters": ["owner"]}), [])  # no replay of old commands
+        calls = []
+        real_gh, board.gh = board.gh, lambda *a, body=None: calls.append(a) or ""
+        try:
+            board.publish("o/r", issues, "BODY")
+        finally:
+            board.gh = real_gh
+        self.assertEqual(calls[0][:3], ("issue", "edit", "1"))
+        self.assertNotIn("99", [c[2] for c in calls])
+
+
+class HostileTextTest(unittest.TestCase):
+    """Anyone can write an issue or a comment: neither may break the board or act through it."""
+
+    def issue(self, title="T", body=""):
+        return {"number": 5, "title": title, "body": "", "assignees": {"nodes": []}, "labels": {"nodes": []},
+                "comments": {"nodes": [{"id": "C", "createdAt": "2026-12-01T00:00:00Z", "body": body,
+                                        "author": {"__typename": "User", "login": "eve"}}]}}
+
+    def test_no_comment_can_crash_the_board(self):
+        values = ([], {}, [[1]], None, True, -5, 1e400, "x", "\\u0000")
+        fields = ("session", "plan_rev", "done", "total", "milestone", "current", "ts", "type", "since")
+        blobs = [json.dumps({f: v}) for f in fields for v in values] + ['{"a":' + "[" * 30000 + "}", "{}", "{oops}"]
+        for blob in blobs:
+            body = f"<!-- devsprinter actor=eve -->\n<!-- devsprinter-data {blob} -->"
+            text, _, _ = board.build([self.issue(body=body)])
+            self.assertIn("#5 T", text, blob[:60])
+
+    def test_titles_are_plain_text(self):
+        title = "<!-- <img src=x> @victim [pay](https://evil.example) `x` a|b"
+        for body in ("", "/claim"):
+            text, _, _ = board.build([self.issue(title, body)])
+            shown = board.STATE_RE.sub("", text).replace(board.BOARD_MARKER, "")
+            for bad in ("<!--", "<img", "@victim", "a|b"):
+                self.assertNotIn(bad, shown)
+            self.assertNotRegex(shown, r"(?<!\\)\[pay\]")
 
 
 if __name__ == "__main__":

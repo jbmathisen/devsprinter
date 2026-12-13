@@ -2,6 +2,7 @@
   "hooks": {
     "SessionStart": [{"hooks": [{"type": "command", "command": "python /path/to/devsprinter/devsprinter/emit.py || python3 /path/to/devsprinter/devsprinter/emit.py"}, {"type": "command", "command": "python /path/to/devsprinter/devsprinter/context.py || python3 /path/to/devsprinter/devsprinter/context.py"}]}],
     "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "python /path/to/devsprinter/devsprinter/context.py || python3 /path/to/devsprinter/devsprinter/context.py"}]}],
+    "PreToolUse": [{"matcher": "Bash|PowerShell|mcp__.*(merge|create_pull_request).*", "hooks": [{"type": "command", "command": "python /path/to/devsprinter/devsprinter/guard.py || python3 /path/to/devsprinter/devsprinter/guard.py"}]}],
     "PostToolUse": [{"matcher": "TaskCreate|TaskUpdate|TodoWrite|mcp__ccd_turn__update_plan", "hooks": [{"type": "command", "command": "python /path/to/devsprinter/devsprinter/emit.py || python3 /path/to/devsprinter/devsprinter/emit.py"}]}],
     "Stop": [{"hooks": [{"type": "command", "command": "python /path/to/devsprinter/devsprinter/emit.py || python3 /path/to/devsprinter/devsprinter/emit.py"}]}],
     "SessionEnd": [{"hooks": [{"type": "command", "command": "python /path/to/devsprinter/devsprinter/emit.py || python3 /path/to/devsprinter/devsprinter/emit.py"}]}]

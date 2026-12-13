@@ -70,7 +70,14 @@ The data line is what other tools read. `<` and `>` in it are escaped, so a step
 ## Board events
 Each board run compares the open issues with the previous snapshot and produces: `claimed`, `started`, `milestone` (25/50/75 crossed within the same plan version), `replanned`, `done`, `stale` (no signal for the team's stale time, default 4 h), `back`, `released` (claim gone, issue open) and `closed`. The last 100 are kept in the board issue.
 
+## Guard
+`guard.py` is a PreToolUse hook on Bash, PowerShell and MCP tools that merge or open PRs. In a repo with Devsprinter's settings or workflows it answers `permissionDecision: "ask"` when a command would merge, approve, open or check out a PR, push to `main`/`master` or force a push. It never answers allow or deny. It matches the command's text, so a script or an alias gets past it: branch protection is the real lock.
+
+## Handled commands
+The board's saved state remembers command comments by id (`seen`, at most 300) and the time of the newest one (`newest`). When the list is full it is emptied and `floor` is set to that time: commands written up to then are never carried out again.
+
 ## Known limits
+- On an issue with more than 50 comments, early `/claim` comments are no longer read, so anyone who writes that many can push a claim out of sight.
 - Percentages from plans of different sizes are not comparable; the board shows the current step and last activity next to them.
 - Work without an issue is local only.
 - Claims are marked stale after the team's stale time but not released automatically. The board workflow runs on every change and once an hour, so a stale time under 2 h needs a shorter cron schedule; the local dashboard is always current.
