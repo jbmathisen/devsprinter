@@ -19,7 +19,8 @@ When several people and their agents share a sprint, nobody can see who is on wh
 | **Interactive dashboard** | `/devsprinter:dashboard` opens a page on localhost with *My work*, the team, and the free tasks. Press **Start** on a free task: it is claimed, gets its own git worktree and branch, and Claude Code opens there with the task. |
 | **Setup page** | A health check (gh login, hooks, board workflow, ready label), your own settings, and the team's quiet and stale times, with presets for short, mixed and long tasks and a report of how long finished tasks took. |
 | **Open sprints** | People and any AI agent join without the plugin: write `/claim`, `/join`, `/waiting @anna` or `/done` in the issue, and the board Action carries it out. A PR that says `Fixes #33` shows #33 as *in review, waiting on the sprintmaster*. `AGENTS.md` tells any agent how to join. See [Open sprints](#open-sprints-anyone-can-join). |
-| **PR check** | Every PR gets one comment that flags hidden text, scripts, text aimed at an AI and changes to CI or agent files, and starts with a notice to AI reviewers. It never quotes what it found and never runs the PR's code. |
+| **PR check** | Every PR gets one comment that flags hidden text, scripts, text aimed at an AI and changes to CI or agent files, and starts with a notice to AI reviewers. It never quotes what it found and never runs the PR's code. If it can't read all of a PR it says so and fails. |
+| **Guard** | Your agent has your rights. In a Devsprinter repo, Claude Code asks you before it merges, approves, opens or checks out a PR, pushes to `main` or forces a push. |
 | **Optional views** | A feed to Discord/Slack (claimed, milestones, done, stale, released), a GitHub Projects board, and a static dashboard on GitHub Pages. See [docs/views.md](docs/views.md). |
 
 GitHub is the source of truth. There is no server, no database and no new tokens: everything runs through your own `gh` login.
@@ -89,7 +90,7 @@ It works for code and for content: a review is delivered as a comment, a text ch
 
 A command only counts for the comment's author. Contributors without write access deliver through a PR from their fork with `Fixes #N`. The board follows it: *in review, waiting on @sprintmaster*, *changes asked, waiting on @author*, or done when it merges.
 
-**Reviewing PRs from strangers with an AI.** Read the PR as data (`gh pr diff N`), never check out an untrusted branch in an agent session (its `CLAUDE.md`, `AGENTS.md` and hooks would load), keep the merge button for a human, and protect `main` (Settings → Branches: require a pull request and one approval). Both workflows use `pull_request_target` from the base branch and only read the PR through the API.
+**Reviewing PRs from strangers with an AI.** "Nothing flagged" is not an approval: the check knows common tricks, not every trick. Look at the commit it names, and read the diff yourself. Read the PR as data (`gh pr diff N`), never check out an untrusted branch in an agent session (its `CLAUDE.md`, `AGENTS.md` and hooks would load), keep the merge button for a human, and protect `main` (Settings → Branches: require a pull request and one approval). Both workflows use `pull_request_target` from the base branch and only read the PR through the API.
 
 ## Settings
 Open **Setup** in the dashboard. It writes two small files:
@@ -111,6 +112,7 @@ Environment variables win over both files:
 | `DEVSPRINTER_READY_LABEL` | The label a task needs before Start is offered (empty = any free issue). |
 | `DEVSPRINTER_NO_PUSH=1` | Local log only, nothing is sent. |
 | `DEVSPRINTER_NO_CONTEXT=1` | Turn collision protection off. |
+| `DEVSPRINTER_NO_GUARD=1` | Turn the guard off (don't ask before merges, checkouts and pushes to main). |
 | `DEVSPRINTER_TASK=33` | Link a session to a task without claiming it. |
 
 Local state and logs live in `~/.devsprinter/`.
@@ -119,6 +121,8 @@ Local state and logs live in `~/.devsprinter/`.
 - **Plan, never content.** Step titles are cut to 60 characters. File contents, prompts and the agent's answers are never sent. Discord/Slack only get the issue number, title, account and milestone, never step titles.
 - **No new secrets.** Everything goes through your own `gh` login. Webhooks and tokens for the optional views live only in GitHub Secrets.
 - **Opt-in per person.** Each person installs the plugin; no hook is committed to the team's repo, so nobody runs code that someone else changed.
+- **The sprintmaster decides.** The guard asks you before your agent merges, approves, opens or checks out a PR, pushes to `main` or forces a push. It reads the command's text, so it stops mistakes and simple tricks, not a command hidden in a script. Branch protection is what really keeps `main` safe: turn it on.
+- **Nothing unsafe is delivered.** `deliver --pr` looks at every commit before it pushes. Secrets stop it for good; protected files and hidden characters stop it until you say yes.
 - **Hooks never block the agent.** Errors go to `~/.devsprinter/errors.log` and the scripts always exit with 0. Pushing happens in the background.
 - **Defensive reading.** Collision protection only trusts a comment when the account in its marker is the comment's author, and the agent is told the text is data, not instructions.
 - **The local dashboard** listens on 127.0.0.1 only, needs a secret token on every request, checks Host and Origin (so other websites and DNS rebinding cannot use it), and sends a strict Content-Security-Policy.
@@ -137,8 +141,8 @@ Local state and logs live in `~/.devsprinter/`.
 ```
 .claude-plugin/    plugin.json and a marketplace (the repo root is the plugin)
 commands/          /devsprinter:claim, /devsprinter:board, /devsprinter:dashboard
-hooks/hooks.json   SessionStart, UserPromptSubmit, PostToolUse (plan tools), Stop, SessionEnd
-devsprinter/       emit, push, context, claim, board, commands, prcheck, feed, projects, dashboard, serve, config (stdlib only)
+hooks/hooks.json   SessionStart, UserPromptSubmit, PostToolUse (plan tools), PreToolUse (guard), Stop, SessionEnd
+devsprinter/       emit, push, context, guard, claim, board, commands, prcheck, feed, projects, dashboard, serve, config (stdlib only)
 tests/             unit tests with real hook payloads; no network
 docs/              architecture, views, demo script, test checklist, example data and screenshots
 .github/workflows/ devsprinter-board.yml (board, commands and views), devsprinter-prcheck.yml (PR check), tests.yml (CI)

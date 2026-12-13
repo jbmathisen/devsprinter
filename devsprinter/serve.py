@@ -473,15 +473,21 @@ def make_handler(app: App, token: str, port_ref: list):
             self.send(200, page.encode("utf-8"), "text/html; charset=utf-8", app_info["nonce"])
 
         def do_POST(self):
+            # Read the body before any refusal: hanging up with it unread makes Windows drop the
+            # connection, and the answer with it
+            try:
+                length = max(0, int(self.headers.get("Content-Length") or 0))
+            except ValueError:
+                length = MAX_BODY + 1
+            raw = self.rfile.read(length) if length <= MAX_BODY else b""
             if not self.guard(self.headers.get("X-Devsprinter-Token")):
                 return
             if not origin_ok(self.headers.get("Origin"), port_ref[0]):
                 return self.json(403, {"ok": False, "message": "Wrong origin."})
-            length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY or not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self.json(400, {"ok": False, "message": "Bad request."})
             try:
-                body = json.loads(self.rfile.read(length) or b"{}")
+                body = json.loads(raw or b"{}")
             except ValueError:
                 body = None
             if not isinstance(body, dict):

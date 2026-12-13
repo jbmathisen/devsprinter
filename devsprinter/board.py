@@ -21,7 +21,8 @@ Open sprints: people and any LLM also join with comment commands (/claim, /join,
 /waiting ..., see commands.py), and an open PR that says "Fixes #N" puts #N in review, waiting
 on the sprintmaster. With `--act` (the Action) the board also carries out the commands once:
 assigns or unassigns the commenter, adds the ready label, or answers a refused command. The
-comment ids it has handled are kept in the saved state.
+comment ids it has handled are kept in the saved state. When there are too many to keep, they
+are replaced by a time: no command written up to then is ever carried out (again).
 
 Run by a GitHub Action (.github/workflows/devsprinter-board.yml) or locally with `gh`.
 """
@@ -406,8 +407,30 @@ def todo(issues: list[dict], team: dict | None = None, masters: list[str] | None
     prev = prev if prev is not None else read_state(issues)
     if not prev or not isinstance(prev.get("seen"), list):
         return []
-    seen = set(prev["seen"])
-    return [(n, a) for n, a in command_actions(issues, team, masters) if a["comment"] not in seen]
+    seen, floor = set(prev["seen"]), stamp(prev, "floor")
+    return [(n, a) for n, a in command_actions(issues, team, masters)
+            if a["comment"] not in seen and (not floor or a["ts"] > floor)]
+
+
+def stamp(state: dict | None, name: str) -> str:
+    value = (state or {}).get(name)
+    return value if isinstance(value, str) else ""
+
+
+def handled(prev: dict | None, actions: list[tuple[int, dict]]) -> dict:
+    """What the saved state remembers about commands, so none is carried out twice.
+
+    "seen" holds comment ids and "newest" the time of the newest command so far. Dropping the
+    oldest ids would let those commands run again: anyone could write enough commands to bring
+    back a `ready` label a sprintmaster had removed. So when the list is full it is emptied, and
+    "floor" takes over: commands up to that time are never carried out.
+    """
+    seen = list(dict.fromkeys([*((prev or {}).get("seen") or []), *(a["comment"] for _, a in actions if a["comment"])]))
+    newest = max([stamp(prev, "newest"), *(a["ts"] for _, a in actions)])
+    floor = stamp(prev, "floor")
+    if len(seen) > MAX_SEEN:
+        seen, floor = [], max(floor, newest)
+    return {"seen": seen, "newest": newest, "floor": floor}
 
 
 def act(repo: str, actions: list[tuple[int, dict]], masters: list[str]) -> list[str]:
@@ -442,12 +465,8 @@ def build(issues: list[dict], now: datetime.datetime | None = None,
     prev = read_state(issues) or fallback
     new = diff(prev, rows, {i["number"] for i in issues if not is_board(i)}, now_ts)
     events = ((prev or {}).get("events") or []) + new
-    # Every command comment seen so far, handled or not, so it is never carried out twice
-    seen = list((prev or {}).get("seen") or [])
-    known = set(seen)
-    seen += [a["comment"] for _, a in command_actions(issues, team, masters)
-             if a["comment"] and a["comment"] not in known and not known.add(a["comment"])]
-    state = {"v": 1, "rows": snapshot(rows), "events": events[-MAX_EVENTS:], "seen": seen[-MAX_SEEN:]}
+    state = {"v": 1, "rows": snapshot(rows), "events": events[-MAX_EVENTS:],
+             **handled(prev, command_actions(issues, team, masters))}
     return render(issues, now, state, team, masters), state, new
 
 
