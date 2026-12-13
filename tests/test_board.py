@@ -3,6 +3,7 @@
 Run: python -m unittest discover -s tests
 """
 import datetime
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -111,6 +112,33 @@ class ForgedBoardTest(unittest.TestCase):
             board.gh = real_gh
         self.assertEqual(calls[0][:3], ("issue", "edit", "1"))
         self.assertNotIn("99", [c[2] for c in calls])
+
+
+class HostileTextTest(unittest.TestCase):
+    """Anyone can write an issue or a comment: neither may break the board or act through it."""
+
+    def issue(self, title="T", body=""):
+        return {"number": 5, "title": title, "body": "", "assignees": {"nodes": []}, "labels": {"nodes": []},
+                "comments": {"nodes": [{"id": "C", "createdAt": "2026-12-01T00:00:00Z", "body": body,
+                                        "author": {"__typename": "User", "login": "eve"}}]}}
+
+    def test_no_comment_can_crash_the_board(self):
+        values = ([], {}, [[1]], None, True, -5, 1e400, "x", "\\u0000")
+        fields = ("session", "plan_rev", "done", "total", "milestone", "current", "ts", "type", "since")
+        blobs = [json.dumps({f: v}) for f in fields for v in values] + ['{"a":' + "[" * 30000 + "}", "{}", "{oops}"]
+        for blob in blobs:
+            body = f"<!-- devsprinter actor=eve -->\n<!-- devsprinter-data {blob} -->"
+            text, _, _ = board.build([self.issue(body=body)])
+            self.assertIn("#5 T", text, blob[:60])
+
+    def test_titles_are_plain_text(self):
+        title = "<!-- <img src=x> @victim [pay](https://evil.example) `x` a|b"
+        for body in ("", "/claim"):
+            text, _, _ = board.build([self.issue(title, body)])
+            shown = board.STATE_RE.sub("", text).replace(board.BOARD_MARKER, "")
+            for bad in ("<!--", "<img", "@victim", "a|b"):
+                self.assertNotIn(bad, shown)
+            self.assertNotRegex(shown, r"(?<!\\)\[pay\]")
 
 
 if __name__ == "__main__":

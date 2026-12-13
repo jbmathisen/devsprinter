@@ -95,7 +95,7 @@ def pulses(issue: dict) -> list[dict]:
         if d:
             try:
                 data = json.loads(d.group(1))
-            except ValueError:
+            except (ValueError, RecursionError):  # RecursionError: thousands of nested brackets
                 data = {}
         found.append({"actor": author, **clean_data(data)})
     return found
@@ -121,11 +121,12 @@ def clean_data(data) -> dict:
     """The data line's fields, checked: numbers are numbers, text is one short line, the event
     type is one emit.py writes. Both what the model sees and what the board computes come from it."""
     data = data if isinstance(data, dict) else {}
+    kind = data.get("type")
     p = {"session": _text(data.get("session"), 80), "plan_rev": _count(data.get("plan_rev")),
          "done": _count(data.get("done")), "total": _count(data.get("total")),
          "milestone": _count(data.get("milestone")), "current": _text(data.get("current"), TITLE_MAX),
          "ts": _text(data.get("ts"), 40), "since": _text(data.get("since"), 40),
-         "type": data.get("type") if data.get("type") in EVENT_TYPES else None}
+         "type": kind if isinstance(kind, str) and kind in EVENT_TYPES else None}
     if p["total"] is not None and p["done"] is not None:
         p["done"] = min(p["done"], p["total"])
     if p["milestone"] not in (0, 25, 50, 75, 100):

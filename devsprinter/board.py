@@ -110,8 +110,14 @@ def link_prs(issues: list[dict], prs: list[dict]) -> None:
                 i.setdefault("prs", []).append(pr)
 
 
-def cell(text) -> str:
-    return str(text or "").replace("|", "\\|").replace("\n", " ")
+def cell(text, ping: bool = False) -> str:
+    """Text written by others, as plain text in the board: no table breaks, HTML, links, code or
+    pings. A title with "<!--" would hide the rest of the board, and "@name" would notify them
+    (`ping` keeps that, for who a task waits on)."""
+    t = " ".join(str(text or "").split())
+    for a, b in (("\\", "\\\\"), ("&", "&amp;"), ("<", "&lt;"), ("|", "\\|"), ("[", "\\["), ("`", "\\`")):
+        t = t.replace(a, b)
+    return t if ping else t.replace("@", "@\u200b")
 
 
 BOARD_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -356,8 +362,8 @@ def render(issues: list[dict], now: datetime.datetime | None = None,
             plan = f"{r['plan']} ({r['pct']} %)" if r["total"] else r["plan"]
             took = r.get("took") or "–"
             took = f"done in {took}" if r["state"] == "done" and took != "–" else took
-            lines.append(f"| {STATE_LABEL[r['state']]} | #{r['n']} {cell(r['title'])[:50]} | @{r['who']} "
-                         f"| {plan} | {cell(r['now'])} | {took} | {r['when']} |")
+            lines.append(f"| {STATE_LABEL[r['state']]} | #{r['n']} {cell(r['title'][:50])} | @{r['who']} "
+                         f"| {plan} | {cell(r['now'], ping=bool(r.get('waits')))} | {took} | {r['when']} |")
     else:
         lines.append("_Nobody is working on anything right now._")
     groups = {g: [i for i in free if i.get("group", "open") == g] for g in ("ready", "input", "open", "waiting")}
