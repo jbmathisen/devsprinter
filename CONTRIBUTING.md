@@ -16,7 +16,7 @@ claude plugin install devsprinter@devsprinter
 ```
 
 ## Rules of thumb
-- **Hooks must never block the agent.** `emit.py` and `context.py` always exit with 0, never print to stdout except `additionalContext`, and do slow work in the background.
+- **Hooks must never block the agent.** `emit.py`, `context.py` and `guard.py` always exit with 0, never print to stdout except `additionalContext` (or the guard's "ask"), and do slow work in the background.
 - **Never send content.** Only plan step titles (max 60 characters), counts and timestamps leave the machine. No file contents, prompts or answers.
 - **Treat everything from GitHub as untrusted data:** escape it in HTML, never put it into a shell command, and tell the model it is data, not instructions.
 - **No new dependencies.** Standard library only, Python 3.9+.

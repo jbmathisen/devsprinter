@@ -4,6 +4,7 @@ Run: python -m unittest discover -s tests
 """
 import ast
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -19,7 +20,7 @@ class PythonFallbackTest(unittest.TestCase):
     def test_every_hook_falls_back_to_python3(self):
         for name in ("hooks.json", "settings.example.json"):
             found = commands(ROOT / "hooks" / name)
-            self.assertEqual(len(found), 6)
+            self.assertEqual(len(found), 7)
             for command in found:
                 first, _, second = command.partition(" || ")
                 self.assertTrue(first.startswith("python "), command)
@@ -47,6 +48,14 @@ class WorkflowSafetyTest(unittest.TestCase):
                 if line.strip().startswith("run:"):
                     self.assertNotIn("github.event.pull_request", line, name)
                     self.assertNotIn("github.event.comment", line, name)
+
+    def test_actions_are_pinned_to_a_commit(self):
+        """A tag can be moved to other code; teams copy these workflows with their write tokens."""
+        for path in (ROOT / ".github" / "workflows").glob("*.yml"):
+            uses = re.findall(r"uses:\s*(\S+)", path.read_text(encoding="utf-8"))
+            self.assertTrue(uses, path.name)
+            for action in uses:
+                self.assertRegex(action, r"@[0-9a-f]{40}$", path.name)
 
     def test_board_carries_out_commands(self):
         text = (ROOT / ".github" / "workflows" / "devsprinter-board.yml").read_text(encoding="utf-8")

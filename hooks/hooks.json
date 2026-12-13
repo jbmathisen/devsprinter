@@ -7,6 +7,9 @@
     "UserPromptSubmit": [{"hooks": [
       {"type": "command", "command": "python \"${CLAUDE_PLUGIN_ROOT}/devsprinter/context.py\" || python3 \"${CLAUDE_PLUGIN_ROOT}/devsprinter/context.py\"", "timeout": 15}
     ]}],
+    "PreToolUse": [{"matcher": "Bash|PowerShell|mcp__.*(merge|create_pull_request).*", "hooks": [
+      {"type": "command", "command": "python \"${CLAUDE_PLUGIN_ROOT}/devsprinter/guard.py\" || python3 \"${CLAUDE_PLUGIN_ROOT}/devsprinter/guard.py\"", "timeout": 10}
+    ]}],
     "PostToolUse": [{"matcher": "TaskCreate|TaskUpdate|TodoWrite|mcp__ccd_turn__update_plan", "hooks": [
       {"type": "command", "command": "python \"${CLAUDE_PLUGIN_ROOT}/devsprinter/emit.py\" || python3 \"${CLAUDE_PLUGIN_ROOT}/devsprinter/emit.py\"", "timeout": 10}
     ]}],

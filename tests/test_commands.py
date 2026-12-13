@@ -213,5 +213,36 @@ class BoardOpenSprintTest(unittest.TestCase):
         self.assertEqual(log, ["#13 assign anna", "#13 reply bo", "#3 label"])
 
 
+class ReplayTest(unittest.TestCase):
+    """A command is carried out once, also when there are more than the state can remember."""
+
+    def run_board(self, issues, prev):
+        todo = board.todo(issues, {}, ["jb"], prev=prev)
+        _, state, _ = board.build(issues, fallback=prev, masters=["jb"])
+        return todo, state
+
+    def test_a_flood_never_brings_an_old_ready_back(self):
+        start = {"v": 1, "rows": {}, "events": [], "seen": []}
+        ready = issue(2, comments=[c("jb", "/ready", 900)])
+        todo, state = self.run_board([ready], start)
+        self.assertEqual([a["do"] for _, a in todo], ["label"])
+        flood = [issue(n, comments=[c(f"u{k}", "/claim", 800 - k) for k in range(50)]) for n in range(3, 11)]
+        _, state = self.run_board([ready, *flood], state)
+        for _ in range(3):
+            todo, state = self.run_board([ready, *flood], state)
+            self.assertEqual(todo, [])
+            self.assertLessEqual(len(state["seen"]), board.MAX_SEEN)
+        # Also when the issue was out of sight during the flood, e.g. closed and opened again
+        new = issue(40, comments=[c("eve", "/claim", 0)])
+        todo, state = self.run_board([ready, *flood, new], state)
+        self.assertEqual([(n, a["do"]) for n, a in todo], [(40, "assign")])  # new ones still work
+        self.assertEqual(self.run_board([ready, *flood, new], state)[0], [])
+
+    def test_state_from_an_older_board(self):
+        ready = issue(2, comments=[c("jb", "/ready", 900)])
+        seen = [ready["comments"]["nodes"][0]["id"]]
+        self.assertEqual(self.run_board([ready], {"v": 1, "rows": {}, "events": [], "seen": seen})[0], [])
+
+
 if __name__ == "__main__":
     unittest.main()
