@@ -17,5 +17,6 @@ Devsprinter is a Claude Code plugin: the repo root is the plugin (`.claude-plugi
 - Markers are part of the protocol; change them only with a migration: `<!-- devsprinter actor=… -->`, `<!-- devsprinter-data {…} -->`, `<!-- devsprinter-board -->`, `<!-- devsprinter-state {…} -->`, the claim file `devsprinter-claim`.
 - Test against your own test repo, never against someone else's repo without the owner's yes.
 - The PR check fails closed: anything it could not read is a `NOT CHECKED` finding, never "nothing flagged". Read diffs with `prcheck.read_diff`, never with `splitlines()`.
+- The board and PR check workflows never use `pull_request` or `pull_request_target`: the first runs the PR's own version of the file, the second is blocked by GitHub in public repos. They sweep the open PRs from the default branch instead (`prcheck.py --open`).
 - GitHub Actions are pinned to a commit SHA, with the version as a comment.
 - No tokens or webhook URLs in files; they belong in env or GitHub Secrets.

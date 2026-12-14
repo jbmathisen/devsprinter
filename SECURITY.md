@@ -10,7 +10,8 @@ In an open sprint, strangers write issues, comments and PRs, and your AI agent r
 
 These are layers, not guarantees. The PR check can miss a trick it doesn't know, and the guard reads only the text of a command. So:
 
-- Protect `main`: require a pull request and one approval, also for administrators.
+- Protect `main`: require a pull request and one approval, also for administrators. You can also require the status `Devsprinter PR check`.
+- A commit without that status has not been checked. The check runs about once an hour and when someone comments, not the moment a PR opens.
 - Under **Settings** → **Actions**, require approval for all outside contributors' workflow runs.
 - Merge yourself, on GitHub, after reading the diff.
 - Never check out a stranger's branch in an agent session.

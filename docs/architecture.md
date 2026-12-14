@@ -19,6 +19,7 @@ Devsprinter adds *state and progress* on top of GitHub without replacing anythin
 | `devsprinter/context.py` | hook: SessionStart, UserPromptSubmit | Collision protection: reads the issue's comments for `#33` mentioned in the prompt (max 3) and adds one line of `additionalContext` if someone else has it. Silent otherwise. 60 s cache. |
 | `devsprinter/claim.py` | `/devsprinter:claim` | Fresh GitHub check, then assignee + local marker `<.git dir>/devsprinter-claim` (never committed, one per worktree). Exit 3 if taken. `--release` undoes all of it. |
 | `devsprinter/board.py` | GitHub Action, or `/devsprinter:board` | One GraphQL call for all open issues; writes the pinned *Sprint board* issue; diffs against the previous snapshot (hidden in the issue) to produce events. |
+| `devsprinter/prcheck.py` | GitHub Action | Reads every open PR that is new or has changed (`--open`) and answers with one comment and the commit status `Devsprinter PR check`. The status holds a fingerprint of what was checked (commit, texts, base branch, settings, the check itself), so an unchanged PR is skipped. At most 20 PRs per run. |
 | `devsprinter/feed.py`, `projects.py`, `dashboard.py` | GitHub Action | The optional views: Discord/Slack, GitHub Projects, static page. |
 | `devsprinter/serve.py` | `/devsprinter:dashboard` | The interactive dashboard on 127.0.0.1: Start (claim + worktree + open Claude) and Release. |
 

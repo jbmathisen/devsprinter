@@ -34,12 +34,15 @@ class PythonFallbackTest(unittest.TestCase):
 
 
 class WorkflowSafetyTest(unittest.TestCase):
-    """pull_request_target has a write token: these workflows must never run a PR's code."""
+    """These workflows have a write token: they must never run a PR's code, or its version of them."""
 
     def test_pr_workflows_never_check_out_the_pr(self):
         for name in ("devsprinter-board.yml", "devsprinter-prcheck.yml"):
             text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-            self.assertIn("pull_request_target", text, name)
+            code = "\n".join(x for x in text.splitlines() if not x.lstrip().startswith("#"))
+            triggers = set(re.findall(r"^  (\w+):", code.split("\non:\n")[1].split("\npermissions:")[0], re.M))
+            self.assertLessEqual(triggers, {"issue_comment", "issues", "schedule", "workflow_dispatch"}, name)
+            self.assertLessEqual({"issue_comment", "schedule", "workflow_dispatch"}, triggers, name)
             self.assertNotIn("pull_request.head", text, name)
             self.assertNotIn("ref:", text, name)
             self.assertIn("persist-credentials: false", text, name)
@@ -49,10 +52,16 @@ class WorkflowSafetyTest(unittest.TestCase):
                     self.assertNotIn("github.event.pull_request", line, name)
                     self.assertNotIn("github.event.comment", line, name)
 
+    def test_pr_check_sweeps_and_may_set_the_status(self):
+        text = (ROOT / ".github" / "workflows" / "devsprinter-prcheck.yml").read_text(encoding="utf-8")
+        self.assertIn("--open --comment", text)
+        for permission in ("contents: read", "pull-requests: write", "statuses: write"):
+            self.assertIn(permission, text)
+
     def test_actions_are_pinned_to_a_commit(self):
         """A tag can be moved to other code; teams copy these workflows with their write tokens."""
         for path in (ROOT / ".github" / "workflows").glob("*.yml"):
-            uses = re.findall(r"uses:\s*(\S+)", path.read_text(encoding="utf-8"))
+            uses = re.findall(r"\buses:\s*(\S+)", path.read_text(encoding="utf-8"))
             self.assertTrue(uses, path.name)
             for action in uses:
                 self.assertRegex(action, r"@[0-9a-f]{40}$", path.name)

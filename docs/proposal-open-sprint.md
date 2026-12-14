@@ -37,7 +37,7 @@ Rules: a command only counts from its comment's author (the same check as the ma
 In an open community, contributors have no write access: they fork, work on a branch in the fork and open a PR. The sprintmaster approves and merges. So the board must follow PRs, not only issues:
 - An open PR that says `Fixes #17` moves #17 to **In review · waiting on @sprintmaster**, with the PR author as the person on the task (claimed by the PR if nobody had it).
 - Changes requested → **waiting on @author**. Merged → **done**.
-- The board keeps running on `issues` and `issue_comment` and adds `pull_request_target` (types opened, closed, review events) **without checking out the PR's code**. It only reads the PR's metadata through the API, so a fork's code never runs with the repo's token.
+- The board keeps running on `issues` and `issue_comment` and adds `pull_request_target` (types opened, closed, review events) **without checking out the PR's code**. It only reads the PR's metadata through the API, so a fork's code never runs with the repo's token. *(Changed 2026-12-14: GitHub now blocks that trigger in public repos, so both workflows run on a schedule and on comments instead.)*
 
 ## 2. Roles (R2)
 `.github/devsprinter.json` gets roles:
