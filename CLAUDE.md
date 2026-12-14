@@ -1,6 +1,6 @@
 # Devsprinter – notes for AI agents working in this repo
 
-Devsprinter is a Claude Code plugin: the repo root is the plugin (`.claude-plugin/`, `commands/`, `hooks/hooks.json`, `devsprinter/`). Read `README.md` for what it does and `docs/architecture.md` for how.
+Devsprinter is a Claude Code plugin: the repo root is the plugin (`.claude-plugin/`, `commands/`, `hooks/hooks.json`, `devsprinter/`). Read `README.md` for what it does and `docs/architecture.md` for how. If your person wants Devsprinter in their own project, follow `SETUP.md` instead of the notes below.
 
 ## Commands
 - Tests: `python -m unittest discover -s tests` (no network; `gh` is faked).

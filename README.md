@@ -42,6 +42,10 @@ Details, the event schema and what the hooks really receive are in [docs/archite
 
 ## Quick start
 
+**The easy way:** clone this repo, open it with your AI, and say *"set up Devsprinter in my project"* or *"start a new project with Devsprinter"*. It asks a few questions, shows you everything first, and copies the files into your own repo. The project stays yours: change anything, and update only when you want to. [SETUP.md](SETUP.md) is what your AI follows.
+
+By hand:
+
 **Requirements:** Claude Code, Python 3.9+ as `python` or `python3` on PATH (the `python3` that ships with macOS works), and [`gh`](https://cli.github.com/) logged in (`gh auth login`). The repo you work in has a GitHub remote `origin`. No Python packages are needed.
 
 1. **Install the plugin** (each person, once):
@@ -50,7 +54,7 @@ Details, the event schema and what the hooks really receive are in [docs/archite
    claude plugin install devsprinter@devsprinter
    ```
    Restart Claude Code afterwards.
-2. **Turn on the board** (the repo owner, once): copy [`.github/workflows/devsprinter-board.yml`](.github/workflows/devsprinter-board.yml) and the `devsprinter/` folder into the repo. The first run creates and pins the *Sprint board* issue.
+2. **Turn on the board** (the repo owner, once): in a clone of this repo, run `python add_to_project.py <your project's folder>` to see what it adds, and again with `--write`. Add `--pr-check` if strangers can join. Then commit and push. The first run creates and pins the *Sprint board* issue.
 3. **Mark tasks as ready:** give issues that anyone may start the label `ready`. Only those get a Start button.
 4. **Work:**
 
@@ -64,8 +68,8 @@ Details, the event schema and what the hooks really receive are in [docs/archite
 ## Open sprints: anyone can join
 For a community or any repo where not everyone uses Claude Code. The protocol lives in GitHub comments and is carried out by the board Action, so the plugin is one way in, not the only one.
 
-1. Copy [`docs/AGENTS.template.md`](docs/AGENTS.template.md) to your repo as `AGENTS.md` and fill in three lines. Codex, Cursor, Copilot, Gemini and Claude all read it, so any agent that opens the repo learns how to find and take a task.
-2. Copy [`.github/workflows/devsprinter-prcheck.yml`](.github/workflows/devsprinter-prcheck.yml) next to the board workflow.
+1. Fill in the three lines in `AGENTS.md`, which `add_to_project.py` made. Codex, Cursor, Copilot, Gemini and Claude all read it, so any agent that opens the repo learns how to find and take a task.
+2. Use `--pr-check`, so the [PR check](.github/workflows/devsprinter-prcheck.yml) is there too.
 3. Name your sprintmasters in `.github/devsprinter.json` (below).
 
 **People just talk to their AI.** "What can I do?", "What can I review?", "I'll take 17", "I'm stuck on the board's answer", "I'm done". `AGENTS.md` (and the plugin's `sprint` skill in Claude Code) teaches the model to answer by running `devsprinter/sprint.py`:
@@ -144,7 +148,9 @@ Local state and logs live in `~/.devsprinter/`.
 ## Repo layout
 ```
 .claude-plugin/    plugin.json and a marketplace (the repo root is the plugin)
-commands/          /devsprinter:claim, /devsprinter:board, /devsprinter:dashboard
+SETUP.md           how an AI sets up Devsprinter in a project
+add_to_project.py  copies the files into a project, or updates them
+commands/          /devsprinter:setup, /devsprinter:claim, /devsprinter:board, /devsprinter:dashboard
 hooks/hooks.json   SessionStart, UserPromptSubmit, PostToolUse (plan tools), PreToolUse (guard), Stop, SessionEnd
 devsprinter/       emit, push, context, guard, claim, board, commands, prcheck, feed, projects, dashboard, serve, config (stdlib only)
 tests/             unit tests with real hook payloads; no network
