@@ -19,7 +19,7 @@ When several people and their agents share a sprint, nobody can see who is on wh
 | **Interactive dashboard** | `/devsprinter:dashboard` opens a page on localhost with *My work*, the team, and the free tasks. Press **Start** on a free task: it is claimed, gets its own git worktree and branch, and Claude Code opens there with the task. |
 | **Setup page** | A health check (gh login, hooks, board workflow, ready label), your own settings, and the team's quiet and stale times, with presets for short, mixed and long tasks and a report of how long finished tasks took. |
 | **Open sprints** | People and any AI agent join without the plugin: write `/claim`, `/join`, `/waiting @anna` or `/done` in the issue, and the board Action carries it out. A PR that says `Fixes #33` shows #33 as *in review, waiting on the sprintmaster*. `AGENTS.md` tells any agent how to join. See [Open sprints](#open-sprints-anyone-can-join). |
-| **PR check** | Every PR gets one comment that flags hidden text, scripts, text aimed at an AI and changes to CI or agent files, and starts with a notice to AI reviewers. It never quotes what it found and never runs the PR's code. If it can't read all of a PR it says so and fails. |
+| **PR check** | Every PR gets one comment that flags hidden text, scripts, text aimed at an AI and changes to CI or agent files, and starts with a notice to AI reviewers. It also shows as red or green on the PR. It never quotes what it found and never runs the PR's code. If it can't read all of a PR it says so and turns red. |
 | **Guard** | Your agent has your rights. In a Devsprinter repo, Claude Code asks you before it merges, approves, opens or checks out a PR, pushes to `main` or forces a push. |
 | **Optional views** | A feed to Discord/Slack (claimed, milestones, done, stale, released), a GitHub Projects board, and a static dashboard on GitHub Pages. See [docs/views.md](docs/views.md). |
 
@@ -90,7 +90,11 @@ It works for code and for content: a review is delivered as a comment, a text ch
 
 A command only counts for the comment's author. Contributors without write access deliver through a PR from their fork with `Fixes #N`. The board follows it: *in review, waiting on @sprintmaster*, *changes asked, waiting on @author*, or done when it merges.
 
-**Reviewing PRs from strangers with an AI.** "Nothing flagged" is not an approval: the check knows common tricks, not every trick. Look at the commit it names, and read the diff yourself. Read the PR as data (`gh pr diff N`), never check out an untrusted branch in an agent session (its `CLAUDE.md`, `AGENTS.md` and hooks would load), keep the merge button for a human, and protect `main` (Settings → Branches: require a pull request and one approval). Both workflows use `pull_request_target` from the base branch and only read the PR through the API.
+**Reviewing PRs from strangers with an AI.** "Nothing flagged" is not an approval: the check knows common tricks, not every trick. Look at the commit it names, and read the diff yourself. Read the PR as data (`gh pr diff N`), never check out an untrusted branch in an agent session (its `CLAUDE.md`, `AGENTS.md` and hooks would load), keep the merge button for a human, and protect `main` (Settings → Branches: require a pull request and one approval). 
+
+**When the check runs.** It looks at every open PR that is new or has changed: once an hour, when someone comments on an issue or a PR, and when you press **Actions** → **Devsprinter PR check** → **Run workflow**. GitHub often starts scheduled runs hours late, so write a comment or press the button when you don't want to wait. **A commit without the status `Devsprinter PR check` has not been checked.** To make that a rule, require that status for `main` (Settings → Branches). The status can be green on your own team's PRs even when there is something to look at, so read the comment too.
+
+Both workflows run only code from your default branch and read PRs through the API. They don't use `pull_request_target`, which GitHub blocks in public repos.
 
 ## Settings
 Open **Setup** in the dashboard. It writes two small files:
@@ -135,7 +139,7 @@ Local state and logs live in `~/.devsprinter/`.
 - Milestone signals and the interactive dashboard (Start, Release) are verified live against a test repo on GitHub, with the hook payloads the plan tools really send.
 - The Setup page (health check, presets, settings) is checked in the browser against a real repo; saving the team file to GitHub is covered by unit tests.
 - The Discord/Slack feed and GitHub Projects sync are covered by unit tests.
-- **Not yet:** macOS and Linux have passed the unit tests but are not yet verified with real sessions (see [docs/testing.md](docs/testing.md)). Stale claims are shown, not released automatically. The board workflow checks for stale tasks once an hour, so with a stale time under 2 h change its schedule to every 15 minutes (Setup tells you). Opening the Claude desktop app directly from Start is not supported; Start opens a terminal, or shows the command with `--launch none`.
+- **Not yet:** macOS and Linux have passed the unit tests but are not yet verified with real sessions (see [docs/testing.md](docs/testing.md)). Stale claims are shown, not released automatically. The board workflow checks for stale tasks once an hour, so with a stale time under 2 h change its schedule to every 15 minutes (Setup tells you). GitHub pauses schedules in public repos after 60 days without activity. Opening the Claude desktop app directly from Start is not supported; Start opens a terminal, or shows the command with `--launch none`.
 
 ## Repo layout
 ```

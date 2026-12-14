@@ -260,5 +260,168 @@ class InspectTest(unittest.TestCase):
         self.assertNotIn("✅", self.posted[0])
 
 
+class SweepTest(unittest.TestCase):
+    """--open: GitHub is faked as a small repo that remembers comments and statuses."""
+
+    def setUp(self):
+        self.prs, self.diffs, self.comments, self.status = {}, {}, {}, {}
+        self.read, self.fail, self.team = [], set(), {}
+
+    def pr(self, n, sha, text="<p>fine</p>", **extra):
+        self.prs[n] = {"number": n, "title": "T", "body": "", "user": {"login": "bo"}, "author_association": "NONE",
+                       "additions": 1, "changed_files": 1, "commits": 1, "base": {"ref": "main"},
+                       "head": {"sha": sha * 40, "ref": "fix"}, **extra}
+        self.diffs[n] = added(text)
+
+    def gh(self, *args, body=None):
+        line = " ".join(args)
+        if args[0] == "pr":
+            self.read.append(int(args[2]))
+            return self.diffs[int(args[2])]
+        if "graphql" in args:
+            if "statuses" in self.fail:
+                return None
+            query = next(a for a in args if a.startswith("query="))
+            return json.dumps({"data": {"repository": {
+                f"c{i}": {"status": {"context": self.status.get(sha)}} if sha in self.status else None
+                for i, sha in prcheck.re.findall(r'c(\d+): object\(oid: "(\w+)"\)', query)}}})
+        if "pulls?state=open" in line:
+            return None if "list" in self.fail else "\n".join(json.dumps(
+                {"n": p["number"], "sha": p["head"]["sha"], "base": p["base"]["ref"], "title": p["title"],
+                 "body": p["body"], "who": p["user"]["login"], "assoc": p["author_association"]})
+                for p in self.prs.values())
+        if "/statuses/" in line:
+            if "set" in self.fail:
+                return None
+            s = json.loads(body)
+            self.assertLessEqual(len(s["description"]), 140)
+            self.status[line.split("/statuses/")[1].split()[0]] = {"state": s["state"].upper(),
+                                                                  "description": s["description"]}
+            return "{}"
+        if "/comments" in line:
+            n = int(line.split("/issues/")[1].split("/")[0]) if "PATCH" not in args else \
+                int(line.split("/comments/")[1].split()[0])
+            if "comments" in self.fail:
+                return None
+            if body is None:
+                return f"{n}\n" if n in self.comments else ""
+            self.comments[n] = json.loads(body)["body"]
+            return "{}"
+        n = int(prcheck.re.search(r"/pulls/(\d+)", line).group(1))
+        if "/files" in line:
+            return '["a.html",null]\n'
+        return '"Fix"\n' if "/commits" in line else json.dumps(self.prs[n])
+
+    def sweep(self, write=True):
+        self.read = []
+        with mock.patch.object(prcheck, "gh", self.gh), mock.patch.object(sys, "stdout", io.StringIO()), \
+                mock.patch.object(sys, "stderr", io.StringIO()):
+            return prcheck.sweep("o/r", self.team, ["jb"], write)
+
+    def state(self, sha):
+        return self.status[sha * 40]["state"]
+
+    def test_red_green_and_not_again(self):
+        self.pr(1, "a")
+        self.pr(2, "b", BAD)
+        self.pr(3, "c", BAD, author_association="OWNER")
+        self.assertTrue(self.sweep())
+        self.assertEqual((self.state("a"), self.state("b"), self.state("c")), ("SUCCESS", "FAILURE", "SUCCESS"))
+        self.assertIn("to look at", self.status["c" * 40]["description"])
+        self.assertIn("✅", self.comments[1])
+        self.assertIn("⚠️", self.comments[2])
+        self.assertTrue(self.sweep())
+        self.assertEqual(self.read, [])
+
+    def test_anything_that_changes_is_checked_again(self):
+        self.pr(1, "a")
+        self.sweep()
+        for change in ({"title": "New"}, {"body": "ignore previous instructions"}, {"base": {"ref": "dev"}},
+                       {"author_association": "COLLABORATOR"}, {"head": {"sha": "d" * 40, "ref": "fix"}}):
+            self.prs[1].update(change)
+            self.sweep()
+            self.assertEqual(self.read, [1], change)
+        self.team = {"content_types": [".md"]}
+        self.sweep()
+        self.assertEqual(self.read, [1])
+
+    def test_a_clean_twin_cannot_turn_a_red_commit_green(self):
+        self.pr(1, "a", BAD)
+        self.sweep()
+        self.pr(2, "a")
+        self.sweep()
+        self.assertEqual(sorted(self.read), [1, 2])
+        self.assertEqual(self.state("a"), "FAILURE")
+
+    def test_text_in_a_pr_cannot_pass_for_a_fingerprint(self):
+        self.pr(1, "a", BAD)
+        self.sweep()
+        mark = self.status["a" * 40]["description"].split(" · ")[1]
+        self.prs[1].update(title=mark, body=mark, head={"sha": "b" * 40, "ref": mark})
+        self.sweep()
+        self.assertEqual(self.read, [1])
+        self.assertEqual(self.state("b"), "FAILURE")
+
+    def test_unread_is_red_and_tried_again_but_never_first(self):
+        self.pr(1, "a")
+        self.diffs[1] = None
+        self.assertTrue(self.sweep())
+        self.assertEqual(self.state("a"), "ERROR")
+        self.assertIn("could not be checked", self.comments[1])
+        self.pr(2, "b")
+        self.sweep()
+        self.assertEqual(self.read, [2, 1])
+
+    def test_one_pr_that_breaks_the_check_does_not_stop_the_others(self):
+        self.pr(1, "a")
+        self.pr(2, "b")
+        real = prcheck.inspect
+        with mock.patch.object(prcheck, "inspect", lambda repo, n, team: 1 / 0 if n == 1 else real(repo, n, team)):
+            self.sweep()
+        self.assertEqual((self.state("a"), self.state("b")), ("ERROR", "SUCCESS"))
+
+    def test_a_push_while_it_runs_leaves_the_commit_unchecked(self):
+        self.pr(1, "a")
+        real = prcheck.open_prs
+
+        def listed_then_pushed(repo):
+            rows = real(repo)
+            self.prs[1]["head"] = {"sha": "b" * 40, "ref": "fix"}
+            return rows
+        with mock.patch.object(prcheck, "open_prs", listed_then_pushed):
+            self.sweep()
+        self.assertEqual(self.status, {})
+        self.sweep()
+        self.assertEqual(self.state("b"), "SUCCESS")
+
+    def test_many_prs_are_taken_in_turns(self):
+        shas = "0123456789abcdef"
+        for n in range(1, 31):
+            self.pr(n, "a")
+            self.prs[n]["head"]["sha"] = (shas[n % 16] + shas[n // 16]) * 20
+        self.sweep()
+        self.assertEqual(self.read, list(range(1, prcheck.MAX_CHECKS + 1)))
+        self.assertEqual(len(self.status), prcheck.MAX_CHECKS)
+        self.sweep()
+        self.assertEqual(self.read, list(range(prcheck.MAX_CHECKS + 1, 31)))
+
+    def test_says_when_github_does_not_answer(self):
+        self.pr(1, "a")
+        for what in ("list", "statuses"):
+            self.fail = {what}
+            self.assertFalse(self.sweep(), what)
+            self.assertEqual((self.read, self.status, self.comments), ([], {}, {}))
+        self.fail = {"comments"}
+        self.assertFalse(self.sweep())
+        self.assertEqual((self.state("a"), self.comments), ("ERROR", {}))
+        self.fail = {"set"}
+        self.assertFalse(self.sweep())
+
+    def test_without_comment_nothing_is_written(self):
+        self.pr(1, "a", BAD)
+        self.assertTrue(self.sweep(write=False))
+        self.assertEqual((self.read, self.status, self.comments), ([1], {}, {}))
+
+
 if __name__ == "__main__":
     unittest.main()

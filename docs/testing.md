@@ -45,7 +45,7 @@ Tick each item and note the operating system you ran it on.
 
 ## 8. The project leader's safety
 - [ ] In a Devsprinter repo, ask Claude to run `gh pr merge N` on a test PR. Claude Code asks you first, with the guard's reason, in every permission mode you use. Answer no.
-- [ ] A PR from a fork (second account) with hidden text or a workflow change gets a failed check that names the commit.
+- [ ] A PR from a fork (second account) with hidden text or a workflow change gets, after a comment or **Run workflow**, a red `Devsprinter PR check` and a comment that names the commit. A new push has no status until the next run.
 - [ ] `deliver N --pr` with a change in `.github/` is refused and pushes nothing.
 - [ ] `main` is protected: a pull request and one approval are required, also for administrators.
 
