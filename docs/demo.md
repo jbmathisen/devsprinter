@@ -5,7 +5,7 @@
 Run it against a test repo of your own, never against a team's real repo without its owner's yes.
 
 ## Preparation (15 minutes before)
-1. A test repo with a few issues. Label two or three of them `ready`. Turn on the board workflow (see the README).
+1. A test repo with a few issues. Label two or three of them `ready`. Turn on the board workflow (see [Set up by hand](reference.md#set-up-by-hand)).
 2. Two folders, one per "worker", both cloned from the test repo:
    ```bash
    git clone https://github.com/<you>/<test-repo> demo-a
